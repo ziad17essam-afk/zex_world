@@ -1,1 +1,29 @@
-# zex_world
+# ZEX World
+
+A first playable browser prototype of Zemary X Neighborhood. Walk or drive around five houses, visit your home, open the live ZEX System site on the phone, and find the plot reserved for a future stadium. The other countries, stadium, match experience and Firestore integration are not implemented yet.
+
+## Run locally
+
+Requires Node.js 20.19+ or 22.12+.
+
+```sh
+npm install
+npm run dev
+```
+
+Open the address printed by Vite in a browser. For a phone on the same network, use the printed network address if your computer's firewall allows it. The website inside the phone needs an internet connection.
+
+## Controls
+
+- **Walk:** W/A/S/D or arrow keys. Click the 3D world and move the mouse to look; press Escape to release the mouse.
+- **Car:** Approach it and press E to enter or exit. W/S accelerate and reverse; A/D steer.
+- **Views:** V or the Change view button switches between first- and third-person.
+- **Phone:** P or the Phone button opens ZEX System. Close it with the X or Escape.
+- **Touch:** Move with the on-screen joystick, drag the world to look, and use the on-screen buttons to interact and change view.
+- **Controller:** Left stick moves/steers, right stick looks, A (Xbox) / Cross (PlayStation) interacts, B / Circle changes view, and Y / Triangle opens or closes the phone. Controller support varies by browser and device.
+
+The phone embeds `https://zex-system.web.app/` directly. It requires the external site's embedding policy to continue allowing it. An external-link fallback is provided. ZEX World does not connect directly to Firestore or write to ZEX System.
+
+## Production / Vercel
+
+`npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
