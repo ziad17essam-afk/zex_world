@@ -19,11 +19,11 @@ Open the address printed by Vite in a browser. For a phone on the same network, 
 - **Car:** Approach it and press E to enter or exit. W/S accelerate and reverse; A/D steer.
 - **Views:** V or the Change view button switches between first- and third-person.
 - **Phone:** P or the Phone button opens ZEX System. Close it with the X or Escape.
-- **Touch:** Move with the on-screen joystick, drag the world to look, and use the on-screen buttons to interact and change view.
+- **Touch:** Rotate your phone to landscape for the clearest layout. Move with the left joystick and drag the world to look. Use VIEW to change camera; ENTER or EXIT appears when you can use the car. The phone button opens ZEX System.
 - **Controller:** Left stick moves/steers, right stick looks, A (Xbox) / Cross (PlayStation) interacts, B / Circle changes view, and Y / Triangle opens or closes the phone. Controller support varies by browser and device.
 
 The phone embeds `https://zex-system.web.app/` directly. It requires the external site's embedding policy to continue allowing it. An external-link fallback is provided. ZEX World does not connect directly to Firestore or write to ZEX System.
 
 ## Production / Vercel
 
-`npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
+`npm test` runs the walking-animation checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.

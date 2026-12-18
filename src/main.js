@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { createWalkCycle } from './walk-cycle.js';
 
 const app = document.querySelector('#app');
 app.innerHTML = `
@@ -11,9 +12,9 @@ app.innerHTML = `
   <aside class="side-card"><div class="card-label">YOUR NEIGHBORHOOD</div><h2>A place to begin</h2><p>Explore the streets, find your home, and take a drive.</p><div class="card-row"><span class="card-dot"></span><span id="area-label">Zemary X · Local</span></div></aside>
   <div id="crosshair" class="crosshair hidden"></div><div id="prompt" class="prompt hidden"></div><div id="toast" class="toast hidden" role="status"></div>
   <div class="bottom"><div class="hint-panel"><div class="hint-title">Make yourself at home</div><div class="hint-text"><span class="key">W A S D</span> Move &nbsp; <span class="key">Mouse</span> Look &nbsp; <span class="key">E</span> Interact &nbsp; <span class="key">V</span> View</div></div><div class="status"><span class="dot"></span><span id="status-text">EXPLORING ON FOOT</span></div></div>
-  <div class="mobile-controls"><div id="joystick" class="joystick" aria-label="Movement joystick"><div id="stick" class="stick"></div></div><div class="touch-actions"><button id="touch-view" aria-label="Change view">VIEW</button><button id="touch-interact" class="interact" aria-label="Interact">ENTER</button></div></div>
+  <div class="mobile-controls"><div id="joystick" class="joystick" aria-label="Movement joystick"><div id="stick" class="stick"></div></div><div class="touch-actions"><button id="touch-view" aria-label="Change camera view">VIEW</button><button id="touch-interact" class="interact hidden" aria-label="Enter car">ENTER</button></div></div>
 </div>
-<div id="welcome" class="welcome-wrap"><div class="welcome"><div class="eyebrow">A NEW PLACE TO EXPLORE</div><h2>Welcome to the neighborhood.</h2><p>Your first little corner of ZEX World is ready. Take a look around, make yourself at home, and explore at your own pace.</p><ul><li>Walk into the house marked <strong>YOUR HOME</strong>.</li><li>Go near the car and press <strong>E</strong> to enter or exit.</li><li>Switch views with <strong>V</strong>, and open your phone from the top bar.</li></ul><p>On mobile, use the joystick to move and drag the world to look around. Controllers are supported in compatible browsers.</p><button id="start-btn" class="primary">LET'S EXPLORE &nbsp; →</button></div></div>
+<div id="welcome" class="welcome-wrap"><div class="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title"><div class="eyebrow">ZEMARY X NEIGHBORHOOD</div><h2 id="welcome-title">Welcome home.</h2><p>Explore your neighborhood, visit your home, or take the car for a drive.</p><div class="control-guide"><div class="guide-mobile"><strong>On your phone</strong><span>Rotate for the best view. Use the left joystick to move, and drag the world to look around. Tap ENTER near the car.</span></div><div class="guide-desktop"><strong>On a computer</strong><span>WASD to move · mouse to look · E to use the car · V to change view.</span></div><div><strong>With a controller</strong><span>Left stick to move · right stick to look · A / Cross to use the car · B / Circle to change view.</span></div></div><button id="start-btn" class="primary">LET'S EXPLORE &nbsp; →</button></div></div>
 <div id="phone-wrap" class="phone-wrap hidden"><div class="phone" role="dialog" aria-label="ZEX phone"><div class="phone-head"><div>ZEX PHONE &nbsp; <span>● ONLINE</span></div><button id="close-phone" aria-label="Close phone">×</button></div><iframe id="phone-frame" title="ZEX System website" allow="fullscreen"></iframe><div class="phone-foot">LIVE FROM ZEX SYSTEM &nbsp;·&nbsp; <a href="https://zex-system.web.app/" target="_blank" rel="noopener noreferrer">OPEN IN NEW TAB ↗</a></div></div></div>`;
 
 const $ = (s) => document.querySelector(s);
@@ -84,7 +85,12 @@ sign(scene,'FUTURE STADIUM',53,3,-16.35,10,1.8,'#425a42');box(scene,.2,2,.2,49,1
 // Decorative park / road furniture.
 function bench(x,z){box(scene,3,.2,.7,x,.85,z,materials.wood);box(scene,3,.75,.15,x,1.3,z+.28,materials.wood);for(const dx of [-1.1,1.1])box(scene,.15,.8,.15,x+dx,.45,z,materials.dark)}bench(-11,12);bench(18,-12);
 // Visitor avatar, deliberately simple and readable from a distance.
-const avatar=new THREE.Group();scene.add(avatar);const clothes=mat('#334d3e'), skin=mat('#d2a17b');box(avatar,.75,1.05,.4,0,1.35,0,clothes);cyl(avatar,.29,.29,.55,0,2.13,0,skin);box(avatar,.27,.8,.28,-.2,.43,0,mat('#313b39'));box(avatar,.27,.8,.28,.2,.43,0,mat('#313b39'));box(avatar,.22,.8,.24,-.49,1.3,0,clothes);box(avatar,.22,.8,.24,.49,1.3,0,clothes);
+const avatar=new THREE.Group();scene.add(avatar);const clothes=mat('#334d3e'), skin=mat('#d2a17b'), trousers=mat('#313b39');
+box(avatar,.75,1.05,.4,0,1.35,0,clothes);cyl(avatar,.29,.29,.55,0,2.13,0,skin);
+function limb(x, y, width, material) {const pivot=new THREE.Group();pivot.position.set(x,y,0);avatar.add(pivot);box(pivot,width,.8,.28,0,-.4,0,material);return pivot;}
+const leftLeg=limb(-.2,.83,.27,trousers),rightLeg=limb(.2,.83,.27,trousers);
+const leftArm=limb(-.49,1.7,.22,clothes),rightArm=limb(.49,1.7,.22,clothes);
+const walkCycle=createWalkCycle();
 const car=new THREE.Group();scene.add(car);box(car,2.8,.65,5,0,.9,0,materials.car);box(car,2.5,.85,2.6,0,1.62,-.15,materials.car);box(car,2.15,.6,.08,0,1.65,1.19,materials.window);box(car,2.15,.6,.08,0,1.65,-1.49,materials.window);for(const s of [-1,1]){box(car,.08,.6,2.2,s*1.27,1.65,-.15,materials.window);for(const z of [-1.55,1.55]){const wheel=cyl(car,.48,.48,.3,s*1.4,.52,z,materials.tire,16);wheel.rotation.z=Math.PI/2;}}box(car,2,.2,.08,0,.98,2.53,materials.cream);box(car,2,.16,.08,0,.98,-2.53,mat('#bd6e5e'));
 // Collision boundaries keep the four decorative houses closed, while the front doorway of your home remains open.
 function blocked(x, z, carMode = false) {
@@ -104,7 +110,7 @@ function blocked(x, z, carMode = false) {
 }
 const state={position:new THREE.Vector3(-19,0,13),carPos:new THREE.Vector3(8,0,3),carAngle:Math.PI/2,speed:0,yaw:Math.PI,pitch:-.12,third:true,driving:false,phone:false,welcoming:true};
 car.position.copy(state.carPos);avatar.position.copy(state.position);
-const keys={};let joy={x:0,y:0}, touchInteract=false;let lastTime=performance.now(), toastTimer;const gamepadPrev={};
+const keys={};let joy={x:0,y:0};let lastTime=performance.now(), toastTimer;const gamepadPrev={};
 function notify(text){const t=$('#toast');t.textContent=text;t.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),2400)}
 function toggleCamera(){state.third=!state.third;notify(state.third?'Third-person view':'First-person view')}
 function openPhone(){state.phone=true;document.exitPointerLock?.();$('#phone-wrap').classList.remove('hidden');if(!$('#phone-frame').src)$('#phone-frame').src='https://zex-system.web.app/';}
@@ -112,7 +118,7 @@ function closePhone(){state.phone=false;$('#phone-wrap').classList.add('hidden')
 function interact(){if(state.phone||state.welcoming)return;if(state.driving){state.driving=false;state.speed=0;state.position.copy(state.carPos).add(new THREE.Vector3(Math.cos(state.carAngle)*2.4,0,-Math.sin(state.carAngle)*2.4));notify('You left the car');}else if(state.position.distanceTo(state.carPos)<5){state.driving=true;state.carAngle=car.rotation.y;state.yaw=state.carAngle+Math.PI;notify('You are driving');}else notify('Walk closer to the car to enter');}
 $('#camera-btn').onclick=toggleCamera;$('#touch-view').onclick=toggleCamera;$('#phone-btn').onclick=openPhone;$('#close-phone').onclick=closePhone;$('#touch-interact').onclick=interact;
 $('#help-btn').onclick=()=>{state.welcoming=true;document.exitPointerLock?.();$('#welcome').classList.remove('hidden')};
-$('#start-btn').onclick=()=>{state.welcoming=false;$('#welcome').classList.add('hidden');notify('Click the world to look around');};
+$('#start-btn').onclick=()=>{state.welcoming=false;$('#welcome').classList.add('hidden');notify(matchMedia('(pointer: coarse)').matches?'Drag the world to look around':'Click the world to look around');};
 window.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)&&!state.phone)e.preventDefault();if(!e.repeat){if(e.code==='Escape'&&state.phone){closePhone();return}if(state.welcoming||state.phone)return;if(e.code==='KeyE')interact();if(e.code==='KeyV')toggleCamera();if(e.code==='KeyP')openPhone();}keys[e.code]=true});window.addEventListener('keyup',e=>keys[e.code]=false);window.addEventListener('blur',()=>{Object.keys(keys).forEach(k=>keys[k]=false);joy={x:0,y:0}});
 renderer.domElement.addEventListener('click',()=>{if(!state.phone&&!state.welcoming&&matchMedia('(pointer:fine)').matches)renderer.domElement.requestPointerLock?.()});
 document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!state.phone){state.yaw-=e.movementX*.0025;state.pitch=THREE.MathUtils.clamp(state.pitch-e.movementY*.002,-.8,.65)}});
@@ -121,13 +127,17 @@ const joystick=$('#joystick'),stick=$('#stick');let joyId=null;function moveJoy(
 function gamepadInput(dt){const gp=navigator.getGamepads?.()[0];if(!gp)return {x:0,y:0};const dead=v=>Math.abs(v)>.18?v:0;state.yaw-=dead(gp.axes[2]||0)*2*dt;state.pitch=THREE.MathUtils.clamp(state.pitch-dead(gp.axes[3]||0)*1.4*dt,-.8,.65);for(const [i,fn] of [[0,interact],[1,toggleCamera],[3,()=>state.phone?closePhone():openPhone()]]){const pressed=gp.buttons[i]?.pressed;if(pressed&&!gamepadPrev[i])fn();gamepadPrev[i]=pressed}return{x:dead(gp.axes[0]||0),y:dead(gp.axes[1]||0)}}
 function update(dt){
  const gp=gamepadInput(dt);let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x+gp.x;let y=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0)+joy.y+gp.y;if(state.phone||state.welcoming){x=0;y=0}
+ const previousX=state.position.x, previousZ=state.position.z;
  if(state.driving){const accel=-y;state.speed=THREE.MathUtils.damp(state.speed,accel*11,accel?1.8:3,dt);state.carAngle-=x*dt*1.25*Math.min(1,Math.abs(state.speed)/2)*Math.sign(state.speed||1);const nextX=state.carPos.x+Math.sin(state.carAngle)*state.speed*dt, nextZ=state.carPos.z+Math.cos(state.carAngle)*state.speed*dt;if(!blocked(nextX,nextZ,true)){state.carPos.x=nextX;state.carPos.z=nextZ}else state.speed=0;state.carPos.x=THREE.MathUtils.clamp(state.carPos.x,-80,80);state.carPos.z=THREE.MathUtils.clamp(state.carPos.z,-48,48);car.position.copy(state.carPos);car.rotation.y=state.carAngle;avatar.visible=false;}
  else {const len=Math.hypot(x,y);if(len>.05){x/=Math.max(1,len);y/=Math.max(1,len);const sin=Math.sin(state.yaw),cos=Math.cos(state.yaw);const nextX=state.position.x+(cos*x+sin*y)*5*dt, nextZ=state.position.z+(-sin*x+cos*y)*5*dt;if(!blocked(nextX,state.position.z))state.position.x=nextX;if(!blocked(state.position.x,nextZ))state.position.z=nextZ;state.position.x=THREE.MathUtils.clamp(state.position.x,-80,80);state.position.z=THREE.MathUtils.clamp(state.position.z,-48,48);avatar.rotation.y=Math.atan2(cos*x+sin*y,-sin*x+cos*y)}avatar.position.copy(state.position);avatar.visible=state.third;}
+ const distance=state.driving?0:Math.hypot(state.position.x-previousX,state.position.z-previousZ);
+ const gait=walkCycle(distance,dt);leftLeg.rotation.x=gait.swing;rightLeg.rotation.x=-gait.swing;leftArm.rotation.x=-gait.swing*.75;rightArm.rotation.x=gait.swing*.75;
+ if(!state.driving)avatar.position.y=state.position.y+gait.bob;
  const inside=!state.driving&&Math.abs(state.position.x+28)<6.3&&state.position.z>18.1&&state.position.z<28;homeRoofs.forEach(m=>m.visible=!inside);
  const target=(state.driving?state.carPos:state.position).clone().add(new THREE.Vector3(0,state.driving?1.5:1.65,0));const yaw=state.yaw;const pitch=state.pitch;const dir=new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));
  const desired=target.clone();if(state.third){desired.addScaledVector(dir,inside?-3.2:state.driving?-10:-7);desired.y+=inside?.6:state.driving?2.8:2;desired.y=Math.max(1.5,desired.y)}else if(state.driving){desired.y+=.25;desired.addScaledVector(dir,.25)}
  camera.position.lerp(desired,1-Math.exp(-8*dt));camera.lookAt(target.clone().addScaledVector(dir,inside?8:14));
- const nearCar=state.position.distanceTo(state.carPos)<5;const prompt=$('#prompt');if(!state.phone&&!state.welcoming&&(state.driving||nearCar)){prompt.textContent=state.driving?'E / A · EXIT CAR':'E / A · ENTER CAR';prompt.classList.remove('hidden')}else prompt.classList.add('hidden');
+ const nearCar=state.position.distanceTo(state.carPos)<5;const touchButton=$('#touch-interact');touchButton.classList.toggle('hidden',!state.driving&&!nearCar);touchButton.textContent=state.driving?'EXIT':'ENTER';touchButton.setAttribute('aria-label',state.driving?'Exit car':'Enter car');const prompt=$('#prompt');if(!state.phone&&!state.welcoming&&(state.driving||nearCar)){prompt.textContent=state.driving?'E / A · EXIT CAR':'E / A · ENTER CAR';prompt.classList.remove('hidden')}else prompt.classList.add('hidden');
  $('#status-text').textContent=state.driving?'OUT FOR A DRIVE':inside?'AT HOME':'EXPLORING ON FOOT';$('#area-label').textContent=inside?'Your home · Zemary X':'Zemary X · Local';$('#crosshair').classList.toggle('hidden',state.third||state.phone||state.welcoming);
 }
 function frame(now){const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;update(dt);renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);
