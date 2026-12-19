@@ -1,13 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { storefronts, plazaFeature, isNeighborhoodFeatureBlocked } from '../src/neighborhood-layout.js';
+import { bounds, houses, home, storefronts, plazaFeature, isBlocked, isInsideHome } from '../src/neighborhood-layout.js';
 
-test('closed shop shells and plaza feature have collision, while routes remain open', () => {
-  for (const shop of storefronts) {
-    assert.equal(isNeighborhoodFeatureBlocked(shop.x, shop.z), true);
-    assert.equal(isNeighborhoodFeatureBlocked(shop.x, shop.z - 8), false);
+test('the enlarged prototype contains its existing buildings within walkable bounds', () => {
+  for (const place of [...houses, ...storefronts]) {
+    assert.ok(Math.abs(place.x) + 7 < bounds.x);
+    assert.ok(Math.abs(place.z) + 6 < bounds.z);
   }
-  assert.equal(isNeighborhoodFeatureBlocked(plazaFeature.x, plazaFeature.z), true);
-  assert.equal(isNeighborhoodFeatureBlocked(40, 15), false);
-  assert.equal(isNeighborhoodFeatureBlocked(60, 19, 1.4), true);
+  assert.ok(bounds.x > 80 && bounds.z > 48);
+});
+
+test('closed shells and the plaza feature block movement while routes remain open', () => {
+  for (const shop of storefronts) {
+    assert.equal(isBlocked(shop.x, shop.z), true);
+    assert.equal(isBlocked(shop.x, shop.z - 8), false);
+  }
+  assert.equal(isBlocked(plazaFeature.x, plazaFeature.z), true);
+  assert.equal(isBlocked(plazaFeature.x, plazaFeature.z - 4, true), true);
+  for (const house of houses.filter(h => !h.home)) assert.equal(isBlocked(house.x, house.z), true);
+});
+
+test('home doorway remains usable and the inside check follows the moved house', () => {
+  assert.equal(isBlocked(home.x, home.z - 5), false);
+  assert.equal(isBlocked(home.x, home.z - 5, true), true);
+  assert.equal(isBlocked(home.x + 3, home.z - 5), true);
+  assert.equal(isInsideHome(home.x, home.z), true);
+  assert.equal(isInsideHome(home.x, home.z - 6), false);
 });
