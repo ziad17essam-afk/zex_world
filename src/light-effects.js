@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-// Low-cost, always-present approximations of distant lamp glow. The separate
-// nearby point-light pool still provides actual lighting on people and walls.
+// Low-cost, always-present halos and pools complement the fixed point lights.
+// Neither the glow nor the actual lighting depends on the visitor position.
 export function createLightEffects(sources, texture) {
   const geometry = new THREE.PlaneGeometry(1,1);
   const poolMaterial = new THREE.MeshBasicMaterial({map:texture,color:'#ffd69b',transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});

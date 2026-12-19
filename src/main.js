@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { createWalkCycle } from './walk-cycle.js';
 import { createWorldClock, lightingAt, parseClockInput, clockInputValue, formatClock, celestialAt } from './daylight.js';
-import { nearestLightSources } from './light-sources.js';
+import { createFixtureLighting } from './light-sources.js';
 import { createLightEffects } from './light-effects.js';
 import { bounds, houses, home, storefronts, plazaFeature, isBlocked, isInsideHome } from './neighborhood-layout.js';
 import { createReadableSign } from './sign.js';
@@ -101,11 +101,6 @@ function streetLight(x,z){
  lightSources.push({x:x+1.1,y:5.6,z,intensity:46,range:23,poolY:.19,poolSize:13,haloSize:1.7});
 }
 for(let x=-115;x<116;x+=25){streetLight(x,-10.2);streetLight(x+12,10.2)}
-// Four nearby lights are reused while moving; they cast no individual shadow
-// maps. The directional moon still casts the world's nighttime shadows.
-const localLights = Array.from({length:4},()=>{
- const light=new THREE.PointLight('#ffd6a0',0,23,2); scene.add(light); return light;
-});
 function shrub(x,z){const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.8,1),mat('#77966c'));mesh.position.set(x,.65,z);mesh.castShadow=true;scene.add(mesh)}
 // Houses. The first house has an actual doorway and furnished interior.
 const homeRoofs=[];
@@ -268,7 +263,7 @@ function addInstances(material, transforms) {
 skylineBodies.forEach((instances,i)=>addInstances(backdropMaterials[i],instances));
 addInstances(materials.cream,skylineRoofs); addInstances(materials.window,skylineWindows);
 // Every fixture retains a subtle visible halo and pool of light at night,
-// even when it is too far away to use one of the detailed local point lights.
+// independently of the player's location.
 function radialGlowTexture() {
  const canvas=document.createElement('canvas'); canvas.width=canvas.height=128;
  const context=canvas.getContext('2d'), gradient=context.createRadialGradient(64,64,0,64,64,64);
@@ -280,7 +275,8 @@ function radialGlowTexture() {
  return new THREE.CanvasTexture(canvas);
 }
 const lightEffects=createLightEffects(lightSources,radialGlowTexture());
-scene.add(lightEffects.group);
+const fixtureLighting=createFixtureLighting(lightSources);
+scene.add(lightEffects.group,fixtureLighting.group);
 // The reserved stadium site, deliberately left unbuilt.
 box(scene,36,.08,25,84,.03,-36,mat('#b6c49b'),false);box(scene,36,.05,.16,84,.11,-23.5,materials.cream,false);box(scene,36,.05,.16,84,.11,-48.5,materials.cream,false);
 for(let x=66;x<=102;x+=4){cyl(scene,.07,.07,1.2,x,.6,-23.5,materials.wood,8)}
@@ -393,13 +389,7 @@ function updateLighting(now) {
  materials.window.emissiveIntensity=night*.38;
  fixtureMaterial.emissiveIntensity=night*2.4;
  lightEffects.setNight(night);
- const inside=!state.driving && isInsideHome(state.position.x,state.position.z);
- const active=nearestLightSources(lightSources.filter(source=>!source.indoor||inside),{x:anchor.x,y:1.7,z:anchor.z});
- localLights.forEach((light,i)=>{
-   const source=active[i];
-   if(source){light.position.set(source.x,source.y,source.z);light.distance=source.range;light.intensity=night*source.intensity;}
-   else light.intensity=0;
- });
+ fixtureLighting.setNight(night);
 }
 function frame(now){
  const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;

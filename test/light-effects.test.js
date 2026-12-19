@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createLightEffects } from '../src/light-effects.js';
 
-test('all fixtures retain distant glow independently of the nearby light pool', () => {
+test('all fixtures retain glow independently of visitor position', () => {
   const fixtures=[{x:0,y:5,z:0,poolY:.2},{x:100,y:4,z:0,poolY:.3}];
   const effects=createLightEffects(fixtures,new THREE.Texture());
   const camera=new THREE.PerspectiveCamera();
