@@ -30,3 +30,54 @@ export function lightingAt(minutes) {
   const t = (minute - a.minute) / (b.minute - a.minute);
   return { a, b, t, minute };
 }
+
+export function normalizeMinutes(minutes) {
+  return ((minutes % 1440) + 1440) % 1440;
+}
+
+// Preview runs at real speed, is local to this page, and never changes the
+// real Cairo clock. Injecting now lets tests cover rollover and reset exactly.
+export function createWorldClock(now = Date.now) {
+  let preview = null;
+  return {
+    minutes() {
+      const instant = now();
+      return preview
+        ? normalizeMinutes(preview.minutes + (instant - preview.startedAt) / 60000)
+        : cairoMinutes(new Date(instant));
+    },
+    setPreview(minutes) {
+      if (!Number.isFinite(minutes) || minutes < 0 || minutes >= 1440) throw new RangeError('Time must be between 00:00 and 23:59');
+      preview = { minutes, startedAt: now() };
+    },
+    useCairo() { preview = null; },
+    isPreview() { return preview !== null; },
+  };
+}
+
+export function parseClockInput(value) {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]), minutes = Number(match[2]);
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
+}
+
+export function clockInputValue(minutes) {
+  const whole = Math.floor(normalizeMinutes(minutes));
+  return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+export function formatClock(minutes) {
+  const whole = Math.floor(normalizeMinutes(minutes));
+  const hours = Math.floor(whole / 60), mins = whole % 60;
+  return `${hours % 12 || 12}:${String(mins).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+// Sun reaches the horizon at 06:00 and 18:00 Cairo time, every day.
+export function celestialAt(minutes) {
+  const minute=normalizeMinutes(minutes);
+  const daytime=minute>=360 && minute<1080;
+  const progress=daytime ? (minute-360)/720 : (minute>=1080 ? (minute-1080)/720 : (minute+360)/720);
+  const angle=progress*Math.PI;
+  return { daytime, x:-Math.cos(angle), y:Math.max(0,Math.sin(angle))*.95, z:-.35 };
+}

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import './style.css';
 import { createWalkCycle } from './walk-cycle.js';
-import { cairoMinutes, lightingAt } from './daylight.js';
+import { createWorldClock, lightingAt, parseClockInput, clockInputValue, formatClock, celestialAt } from './daylight.js';
+import { nearestLightSources } from './light-sources.js';
 import { bounds, houses, home, storefronts, plazaFeature, isBlocked, isInsideHome } from './neighborhood-layout.js';
 import { createReadableSign } from './sign.js';
 
@@ -10,9 +11,21 @@ app.innerHTML = `
 <div id="world" aria-label="3D Zemary X neighborhood"></div>
 <div class="hud">
   <div class="topbar"><div class="brand"><div class="brand-mark">ZX</div><div><div class="brand-title">ZEX WORLD</div><div class="brand-sub">YOUR WORLD, YOUR STORY</div></div></div>
-  <div class="top-actions"><button id="camera-btn" class="glass-btn" title="Switch camera view"><span>◉</span> <span class="label">Change view</span></button><button id="phone-btn" class="glass-btn"><span>▯</span> <span class="label">Phone</span></button><button id="help-btn" class="icon-btn help-button" aria-label="Show controls">?</button></div></div>
+  <div class="top-actions"><button id="clock-btn" class="glass-btn clock-button" aria-expanded="false" aria-controls="clock-panel" aria-label="Open world clock"><span aria-hidden="true">◷</span><span id="clock-display">--:--</span></button><button id="camera-btn" class="glass-btn" title="Switch camera view"><span>◉</span> <span class="label">Change view</span></button><button id="phone-btn" class="glass-btn"><span>▯</span> <span class="label">Phone</span></button><button id="help-btn" class="icon-btn help-button" aria-label="Show controls">?</button></div></div>
   <div class="location"><div class="eyebrow">WELCOME TO ZEX WORLD</div><h1>Zemary X<br>Neighborhood<span style="color:#dce982">.</span></h1><p>A little place to call your own.</p></div>
   <aside class="side-card"><div class="card-label">YOUR NEIGHBORHOOD</div><h2>A place to begin</h2><p>Explore the streets, find your home, and take a drive.</p><div class="card-row"><span class="card-dot"></span><span id="area-label">Zemary X · Local</span></div></aside>
+  <section id="clock-panel" class="clock-panel hidden" aria-labelledby="clock-title">
+    <div class="clock-header"><div><div class="clock-eyebrow">WORLD CLOCK</div><h2 id="clock-title">Time of day</h2></div><button id="clock-close" class="clock-close" aria-label="Close world clock">×</button></div>
+    <div class="clock-current"><span id="clock-large">--:--</span><span id="clock-mode" class="clock-mode">CAIRO LIVE</span></div>
+    <p id="clock-description">Following Cairo time. Sunrise 6:00 AM · Sunset 6:00 PM.</p>
+    <label class="clock-label" for="clock-slider">Preview a time</label>
+    <input id="clock-slider" type="range" min="0" max="1439" step="1" value="720" aria-label="Preview time of day">
+    <div class="clock-scale" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
+    <div class="clock-presets"><button data-clock-time="360">Sunrise</button><button data-clock-time="720">Noon</button><button data-clock-time="1080">Sunset</button><button data-clock-time="1320">Night</button></div>
+    <div class="clock-input-row"><label for="clock-input">Set exact time</label><input id="clock-input" type="time" step="60" aria-label="Set exact preview time"></div>
+    <p class="clock-note">Preview runs at normal speed and resets when you reload.</p>
+    <button id="clock-live" class="clock-live">Return to Cairo time</button>
+  </section>
   <div id="crosshair" class="crosshair hidden"></div><div id="prompt" class="prompt hidden"></div><div id="toast" class="toast hidden" role="status"></div>
   <div class="bottom"><div class="hint-panel"><div class="hint-title">Make yourself at home</div><div class="hint-text"><span class="key">W A S D</span> Move &nbsp; <span class="key">Mouse</span> Look &nbsp; <span class="key">E</span> Interact &nbsp; <span class="key">V</span> View</div></div><div class="status"><span class="dot"></span><span id="status-text">EXPLORING ON FOOT</span></div></div>
   <div class="mobile-controls"><div id="joystick" class="joystick" aria-label="Movement joystick"><div id="stick" class="stick"></div></div><div class="touch-actions"><button id="touch-view" aria-label="Change camera view">VIEW</button><button id="touch-interact" class="interact hidden" aria-label="Enter car">ENTER</button></div></div>
@@ -77,13 +90,20 @@ function path(x,z){box(scene,3,.08,Math.abs(z)-10,x,.08,z/2+(z>0?5:-5),materials
 // Landscaping.
 function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cyl(g,.25*s,.35*s,3.1*s,0,1.55*s,0,materials.wood);for(const [dx,dy,dz,r] of [[0,4.2,0,1.6],[-.9,3.7,0,1.25],[.9,3.8,.15,1.3],[0,3.7,-.8,1.2]]){const a=new THREE.Mesh(new THREE.IcosahedronGeometry(r*s,1),mat('#668c60'));a.position.set(dx*s,dy*s,dz*s);a.castShadow=true;g.add(a)}}
 for(const [x,z,s] of [[-112,-25,1],[-89,-48,1.2],[-73,13,.8],[-64,45,1],[-16,47,1.2],[20,47,.85],[68,33,.75],[109,14,.8],[110,-48,1],[56,-50,1.2],[8,-49,.9],[-52,-48,1]]) tree(x,z,s);
-const lampMaterial = new THREE.MeshBasicMaterial({color:'#fff1d2'});
-function streetLight(x,z){cyl(scene,.1,.14,6,x,3,z,materials.dark);box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);box(scene,.55,.16,.4,x+1.1,5.85,z,lampMaterial,false);}
+// Register visible fixtures as the source of each pool of nighttime light.
+const fixtureMaterial = mat('#f4e5cb',{emissive:'#ffc579',emissiveIntensity:0,roughness:.6});
+const lightSources = [];
+function streetLight(x,z){
+ cyl(scene,.1,.14,6,x,3,z,materials.dark);
+ box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);
+ box(scene,.55,.16,.4,x+1.1,5.85,z,fixtureMaterial,false);
+ lightSources.push({x:x+1.1,y:5.6,z,intensity:46,range:23});
+}
 for(let x=-115;x<116;x+=25){streetLight(x,-10.2);streetLight(x+12,10.2)}
-// A small number of non-shadow-casting lights keeps night streets warm without
-// the cost of a shadow map for every lamp.
-const streetGlow = [[-40,-10.2],[10,-10.2],[85,10.2]].map(([x,z]) => {
- const light=new THREE.PointLight('#ffd8a6',0,22,2); light.position.set(x+1.1,5.5,z); scene.add(light); return light;
+// Four nearby lights are reused while moving; they cast no individual shadow
+// maps. The directional moon still casts the world's nighttime shadows.
+const localLights = Array.from({length:4},()=>{
+ const light=new THREE.PointLight('#ffd6a0',0,23,2); scene.add(light); return light;
 });
 function shrub(x,z){const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.8,1),mat('#77966c'));mesh.position.set(x,.65,z);mesh.castShadow=true;scene.add(mesh)}
 // Houses. The first house has an actual doorway and furnished interior.
@@ -150,6 +170,8 @@ function house(x,z,opts={}){
  }
  box(g,3.8,.26,1.45,0,3.65,-5.75,materials.cream);
  box(g,3.4,.11,.14,0,3.48,-6.38,roofMat);
+ box(g,.5,.16,.32,1.0,3.42,-6.12,fixtureMaterial,false);
+ lightSources.push({x:x+(flip?-1:1),y:3.3,z:z+(flip?6.1:-6.1),intensity:24,range:15});
  // Timber accent fins add texture and depth without image-heavy assets.
  for (const xx of [-.9,-.6,-.3,0,.3,.6,.9]) box(g,.08,1.15,.09,xx,4.45,-5.24,materials.wood);
  box(g,15,.12,1.1,0,.12,-5.9,materials.sidewalk,false);
@@ -157,6 +179,8 @@ function house(x,z,opts={}){
    box(g,4,.22,2.5,0,.34,-1,mat('#b8ba8b')); // rug
    box(g,3,.6,1.3,-3.7,.65,2.7,mat('#a2ad8b'));box(g,3,1, .4,-3.7,1.2,3.2,mat('#a2ad8b'));
    box(g,1.5,.5,1,0,.65,1.2,materials.wood);box(g,2.5,1.2,1.2,4.3,.9,3.4,materials.wood);box(g,2,.6,.15,0,3.2,4.77,materials.dark);
+   box(g,1.1,.12,.65,0,5.04,0,fixtureMaterial,false);
+   lightSources.push({x,y:4.7,z,intensity:30,range:14,indoor:true});
    // Interior remains intentionally simple for this visual prototype.
  }
  path(x,z);return g;
@@ -196,6 +220,8 @@ for (const shop of storefronts) {
  }
  for (const xx of [-5.6,5.6]) box(g,.55,8.5,.55,xx,4.25,-4.55,materials.cream);
  box(g,10.4,.22,1.35,0,4.22,-5.15,awning);
+ box(g,.7,.13,.32,0,4.04,-5.4,fixtureMaterial,false);
+ lightSources.push({x:shop.x,y:3.9,z:shop.z-5.5,intensity:30,range:16});
  for (const xx of [-3.6,0,3.6]) {
    box(g,2.8,2.1,.14,xx,6.55,-4.57,materials.white);
    box(g,2.5,1.8,.16,xx,6.55,-4.66,materials.window);
@@ -259,6 +285,37 @@ const blocked = isBlocked;
 const state={position:new THREE.Vector3(home.x+9,0,16),carPos:new THREE.Vector3(8,0,3),carAngle:Math.PI/2,speed:0,yaw:Math.PI,pitch:-.12,third:true,driving:false,phone:false,welcoming:true};
 car.position.copy(state.carPos);avatar.position.copy(state.position);
 const keys={};let joy={x:0,y:0};let lastTime=performance.now(), toastTimer;const gamepadPrev={};
+const worldClock=createWorldClock();
+const clockPanel=$('#clock-panel'), clockButton=$('#clock-btn'), clockSlider=$('#clock-slider'), clockInput=$('#clock-input');
+let clockOpen=false, draggingClock=false, nextLightingUpdate=0;
+function showClock(open) {
+ clockOpen=open; clockPanel.classList.toggle('hidden',!open); clockButton.setAttribute('aria-expanded',String(open));
+ if(open){document.exitPointerLock?.(); Object.keys(keys).forEach(key=>keys[key]=false); joy={x:0,y:0};}
+ else { draggingClock=false; clockButton.focus(); }
+ nextLightingUpdate=0;
+}
+function setPreviewTime(minutes) {worldClock.setPreview(minutes); nextLightingUpdate=0;}
+clockButton.addEventListener('click',()=>showClock(!clockOpen));
+$('#clock-close').addEventListener('click',()=>showClock(false));
+$('#clock-live').addEventListener('click',()=>{worldClock.useCairo();nextLightingUpdate=0;});
+clockSlider.addEventListener('pointerdown',()=>{draggingClock=true});
+window.addEventListener('pointerup',()=>{draggingClock=false});
+clockSlider.addEventListener('pointercancel',()=>{draggingClock=false});
+clockSlider.addEventListener('input',()=>setPreviewTime(Number(clockSlider.value)));
+clockInput.addEventListener('change',()=>{const value=parseClockInput(clockInput.value); if(value!==null)setPreviewTime(value); else clockInput.value=clockInputValue(worldClock.minutes());});
+clockPanel.querySelectorAll('[data-clock-time]').forEach(button=>button.addEventListener('click',()=>setPreviewTime(Number(button.dataset.clockTime))));
+function refreshClockUI(minutes) {
+ const label=formatClock(minutes), preview=worldClock.isPreview();
+ $('#clock-display').textContent=label; $('#clock-large').textContent=label;
+ $('#clock-mode').textContent=preview?'PREVIEW':'CAIRO LIVE';
+ $('#clock-mode').classList.toggle('preview',preview);
+ $('#clock-description').textContent=preview?'Preview time · advancing at normal speed.':'Following Cairo time. Sunrise 6:00 AM · Sunset 6:00 PM.';
+ clockButton.setAttribute('aria-label',`${label}, ${preview?'preview time':'Cairo time'}. Open world clock`);
+ if(!draggingClock) clockSlider.value=String(Math.floor(minutes));
+ if(document.activeElement!==clockInput) clockInput.value=clockInputValue(minutes);
+ $('#clock-live').disabled=!preview;
+}
+
 function notify(text){const t=$('#toast');t.textContent=text;t.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),2400)}
 function toggleCamera(){state.third=!state.third;notify(state.third?'Third-person view':'First-person view')}
 function openPhone(){state.phone=true;document.exitPointerLock?.();$('#phone-wrap').classList.remove('hidden');if(!$('#phone-frame').src)$('#phone-frame').src='https://zex-system.web.app/';}
@@ -267,7 +324,13 @@ function interact(){if(state.phone||state.welcoming)return;if(state.driving){sta
 $('#camera-btn').onclick=toggleCamera;$('#touch-view').onclick=toggleCamera;$('#phone-btn').onclick=openPhone;$('#close-phone').onclick=closePhone;$('#touch-interact').onclick=interact;
 $('#help-btn').onclick=()=>{state.welcoming=true;document.exitPointerLock?.();$('#welcome').classList.remove('hidden')};
 $('#start-btn').onclick=()=>{state.welcoming=false;$('#welcome').classList.add('hidden');notify(matchMedia('(pointer: coarse)').matches?'Drag the world to look around':'Click the world to look around');};
-window.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)&&!state.phone)e.preventDefault();if(!e.repeat){if(e.code==='Escape'&&state.phone){closePhone();return}if(state.welcoming||state.phone)return;if(e.code==='KeyE')interact();if(e.code==='KeyV')toggleCamera();if(e.code==='KeyP')openPhone();}keys[e.code]=true});window.addEventListener('keyup',e=>keys[e.code]=false);window.addEventListener('blur',()=>{Object.keys(keys).forEach(k=>keys[k]=false);joy={x:0,y:0}});
+window.addEventListener('keydown',e=>{
+ if(e.code==='Escape'&&state.phone){closePhone();return}
+ if(e.code==='Escape'&&clockOpen){showClock(false);return}
+ if(e.target instanceof Element && (e.target.closest('#clock-panel') || (e.code==='Space' && e.target.closest('button,a')))) return;
+ if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)&&!state.phone)e.preventDefault();
+ if(!e.repeat){if(state.welcoming||state.phone)return;if(e.code==='KeyE')interact();if(e.code==='KeyV')toggleCamera();if(e.code==='KeyP')openPhone();}keys[e.code]=true
+});window.addEventListener('keyup',e=>keys[e.code]=false);window.addEventListener('blur',()=>{Object.keys(keys).forEach(k=>keys[k]=false);joy={x:0,y:0}});
 renderer.domElement.addEventListener('click',()=>{if(!state.phone&&!state.welcoming&&matchMedia('(pointer:fine)').matches)renderer.domElement.requestPointerLock?.()});
 document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement&&!state.phone){state.yaw-=e.movementX*.0025;state.pitch=THREE.MathUtils.clamp(state.pitch-e.movementY*.002,-.8,.65)}});
 let lookTouch=null;renderer.domElement.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&!state.phone&&!state.welcoming){lookTouch={id:e.pointerId,x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture(e.pointerId)}});renderer.domElement.addEventListener('pointermove',e=>{if(lookTouch&&lookTouch.id===e.pointerId){state.yaw-=(e.clientX-lookTouch.x)*.005;state.pitch=THREE.MathUtils.clamp(state.pitch-(e.clientY-lookTouch.y)*.004,-.8,.65);lookTouch.x=e.clientX;lookTouch.y=e.clientY}});renderer.domElement.addEventListener('pointerup',()=>lookTouch=null);renderer.domElement.addEventListener('pointercancel',()=>lookTouch=null);
@@ -289,23 +352,44 @@ function update(dt){
  $('#status-text').textContent=state.driving?'OUT FOR A DRIVE':inside?'AT HOME':'EXPLORING ON FOOT';$('#area-label').textContent=inside?'Your home · Zemary X':state.position.x>68&&state.position.z>10?'Neighborhood center · Zemary X':'Zemary X · Local';$('#crosshair').classList.toggle('hidden',state.third||state.phone||state.welcoming);
 }
 const blendColor = (target, a, b, t) => target.set(a).lerp(new THREE.Color(b), t);
-let nextLightingUpdate = 0;
+// The sun is on the horizon at 06:00 and 18:00; the moon follows the
+// complementary night arc. They are visual discs, not additional light sources.
+const celestialDirection=new THREE.Vector3();
+const sunDisc=new THREE.Mesh(new THREE.SphereGeometry(4.5,16,12),new THREE.MeshBasicMaterial({color:'#fff1cd',fog:false,depthWrite:false}));
+const moonDisc=new THREE.Mesh(new THREE.SphereGeometry(3.3,16,12),new THREE.MeshBasicMaterial({color:'#d6e1eb',fog:false,depthWrite:false}));
+scene.add(sunDisc,moonDisc);
 function updateLighting(now) {
  if (now < nextLightingUpdate) return;
- nextLightingUpdate = now + 1000;
- const {a,b,t,minute} = lightingAt(cairoMinutes());
+ nextLightingUpdate = now + 250;
+ const {a,b,t,minute} = lightingAt(worldClock.minutes());
  const mix = key => THREE.MathUtils.lerp(a[key],b[key],t);
+ const night=mix('night');
+ refreshClockUI(minute);
  blendColor(scene.background,a.sky,b.sky,t); scene.fog.color.copy(scene.background);
  blendColor(sun.color,a.sun,b.sun,t); blendColor(hemi.color,a.hemi,b.hemi,t);
  blendColor(hemi.groundColor,a.ground,b.ground,t);
  sun.intensity=mix('sunPower'); hemi.intensity=mix('hemiPower');
- const angle=(minute-360)/720*Math.PI;
+ const {daytime,x,y,z}=celestialAt(minute);
+ celestialDirection.set(x,y,z).normalize();
  const anchor=state.driving?state.carPos:state.position;
  sun.target.position.set(anchor.x,0,anchor.z);
- sun.position.set(anchor.x-Math.cos(angle)*55, 12 + mix('elevation')*60, anchor.z+28);
- materials.window.emissiveIntensity=mix('night')*.38;
- streetGlow.forEach(light => { light.intensity = mix('night') * 38; });
- lampMaterial.color.set('#fff1d2').multiplyScalar(.65+mix('night')*.35);
+ sun.position.set(anchor.x+celestialDirection.x*75,Math.max(4,celestialDirection.y*75),anchor.z+celestialDirection.z*75);
+ sunDisc.visible=daytime; moonDisc.visible=!daytime;
+ materials.window.emissiveIntensity=night*.38;
+ fixtureMaterial.emissiveIntensity=night*2.4;
+ const inside=!state.driving && isInsideHome(state.position.x,state.position.z);
+ const active=nearestLightSources(lightSources.filter(source=>!source.indoor||inside),{x:anchor.x,y:1.7,z:anchor.z});
+ localLights.forEach((light,i)=>{
+   const source=active[i];
+   if(source){light.position.set(source.x,source.y,source.z);light.distance=source.range;light.intensity=night*source.intensity;}
+   else light.intensity=0;
+ });
 }
-function frame(now){updateLighting(now);const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;update(dt);renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);
+function frame(now){
+ const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;
+ update(dt);updateLighting(now);
+ const disc=sunDisc.visible?sunDisc:moonDisc;
+ disc.position.copy(camera.position).addScaledVector(celestialDirection,220);
+ renderer.render(scene,camera);requestAnimationFrame(frame);
+}requestAnimationFrame(frame);
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight)});
