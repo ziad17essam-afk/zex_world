@@ -1,8 +1,8 @@
 # ZEX World
 
-A first playable browser prototype of Zemary X Neighborhood. Walk or drive around five houses, visit your home, open the live ZEX System site on the phone, and find the plot reserved for a future stadium. This is a visual first pass, not the final neighborhood: the larger world, neighborhood center, other cities and countries, stadium, match experience and Firestore integration are not implemented yet.
+A first playable browser prototype of Zemary X Neighborhood. Walk or drive around five houses, visit your home, open the live ZEX System site on the phone, and find the plot reserved for a future stadium. This is a visual first pass, not the final neighborhood: the larger world, other cities and countries, stadium, match experience and Firestore integration are not implemented yet. The new neighborhood center is a visual-only square; its shops are closed and cannot yet be used.
 
-The prototype now explores a more urban Zemary X with neutral streets, modern houses and small gardens. Its lighting follows Cairo civil time (including daylight saving), with art-directed sunrise at 06:00 and sunset at 18:00 year-round. Night lighting and mobile performance still need visual review on real devices.
+The prototype now explores a more urban Zemary X with neutral streets, layered modern houses with small gardens, a public square, decorative storefronts and a distant skyline. Walk east (toward the right side of the street) to find the square. Its lighting follows Cairo civil time (including daylight saving), with art-directed sunrise at 06:00 and sunset at 18:00 year-round. Night lighting and mobile performance still need visual review on real devices.
 
 ## Run locally
 

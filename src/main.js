@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { createWalkCycle } from './walk-cycle.js';
 import { cairoMinutes, lightingAt } from './daylight.js';
+import { storefronts, plazaFeature, isNeighborhoodFeatureBlocked } from './neighborhood-layout.js';
 
 const app = document.querySelector('#app');
 app.innerHTML = `
@@ -58,7 +59,7 @@ for(let x=-3;x<=3;x+=1.2)box(scene,.65,.03,3,x,.1,-5,materials.roadline,false);
 function path(x,z){box(scene,3,.08,Math.abs(z)-10,x,.08,z/2+(z>0?5:-5),materials.sidewalk,false)}
 // Landscaping.
 function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cyl(g,.25*s,.35*s,3.1*s,0,1.55*s,0,materials.wood);for(const [dx,dy,dz,r] of [[0,4.2,0,1.6],[-.9,3.7,0,1.25],[.9,3.8,.15,1.3],[0,3.7,-.8,1.2]]){const a=new THREE.Mesh(new THREE.IcosahedronGeometry(r*s,1),mat('#668c60'));a.position.set(dx*s,dy*s,dz*s);a.castShadow=true;g.add(a)}}
-for(const [x,z,s] of [[-80,-22,1],[-66,-37,1.2],[-54,13,.8],[-47,36,1],[-13,39,1.2],[12,38,.85],[45,35,1.05],[76,26,1.2],[78,-37,1],[37,-42,1.2],[2,-39,.9],[-32,-40,1]]) tree(x,z,s);
+for(const [x,z,s] of [[-80,-22,1],[-66,-37,1.2],[-54,13,.8],[-47,36,1],[-13,39,1.2],[12,38,.85],[43,28,.75],[78,14,.8],[78,-37,1],[37,-42,1.2],[2,-39,.9],[-32,-40,1]]) tree(x,z,s);
 const lampMaterial = new THREE.MeshBasicMaterial({color:'#fff1d2'});
 function streetLight(x,z){cyl(scene,.1,.14,6,x,3,z,materials.dark);box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);box(scene,.55,.16,.4,x+1.1,5.85,z,lampMaterial,false);}
 for(let x=-65;x<75;x+=25){streetLight(x,-10.2);streetLight(x+12,10.2)}
@@ -81,6 +82,21 @@ function house(x,z,opts={}){
  // Repeated low-rise forms with layered modern details, not team colors.
  const roofMesh=box(g,14.1,.38,11.2,0,5.4,0,roofMat);home&&homeRoofs.push(roofMesh);
  const cap=box(g,13.4,.25,10.6,0,5.7,0,materials.cream);home&&homeRoofs.push(cap);
+ // Set-back upper storey, deep window frames and a simple balcony give the
+ // houses a common architectural language without repeating team colours.
+ function upperBox(w,h,d,x,y,z,material) {
+   const part=box(g,w,h,d,x,y,z,material); if(home) homeRoofs.push(part); return part;
+ }
+ upperBox(10.8,3.25,7.5,0,7.4,.85,wallMat);
+ upperBox(11.5,.3,8.2,0,9.15,.85,materials.cream);
+ upperBox(4.7,.18,1.45,-2.5,5.95,-3.55,materials.cream);
+ upperBox(4.6,.12,.15,-2.5,7.05,-4.25,roofMat);
+ for (const xx of [-4.55,-3.5,-2.5,-1.5,-.45]) upperBox(.1,1.1,.1,xx,6.5,-4.25,roofMat);
+ for (const xx of [-2.5,2.5]) {
+   upperBox(2.55,2,.16,xx,7.5,-2.94,materials.white);
+   upperBox(2.25,1.72,.18,xx,7.5,-3.04,materials.window);
+   upperBox(.1,1.72,.2,xx,7.5,-3.15,materials.white);
+ }
  for (const sx of [-1,1]) {
    box(g,.32,4.7,.32,sx*6.1,2.65,-5.2,materials.cream);
    box(g,2.7,.18,.55,sx*4.2,1.9,-5.38,materials.wood);
@@ -89,10 +105,14 @@ function house(x,z,opts={}){
    box(g,3.2,.34,.45,sx*4.3,.3,-8.35,materials.cream);
    for (const dx of [-.95,0,.95]) {
      const plant = new THREE.Mesh(gardenPlant, gardenLeaf);
-     plant.position.set(sx*4.3+dx,.62,-8.35); g.add(plant);
+     plant.position.set(sx*4.3+dx,.62,-8.35);
+     plant.scale.setScalar(.8+((Math.abs(x)+Math.abs(z)+Math.round(dx*10)+20)%4)*.12); g.add(plant);
    }
  }
- box(g,3.6,.18,1.15,0,3.55,-5.65,materials.cream);
+ box(g,3.8,.26,1.45,0,3.65,-5.75,materials.cream);
+ box(g,3.4,.11,.14,0,3.48,-6.38,roofMat);
+ // Timber accent fins add texture and depth without image-heavy assets.
+ for (const xx of [-.9,-.6,-.3,0,.3,.6,.9]) box(g,.08,1.15,.09,xx,4.45,-5.24,materials.wood);
  box(g,15,.12,1.1,0,.12,-5.9,materials.sidewalk,false);
  if(home){
    box(g,4,.22,2.5,0,.34,-1,mat('#b8ba8b')); // rug
@@ -107,12 +127,85 @@ house(-28,23,{home:true});house(0,23,{wall:'#e6d1b7',roof:'#988979'});house(29,2
 for(const [x,z] of [[-46,11.8],[-14,-11.8],[16,11.8],[43,-11.8]]) {
  box(scene,2.2,.55,1.1,x,.28,z,materials.cream); shrub(x,z);
 }
+// Neighborhood center: a compact, walkable public square, with closed shop
+// fronts as scenery. Shop functions and access are intentionally for later.
+const plazaStone=mat('#ded5c5');
+const plazaAccent=mat('#a99988');
+const plazaDark=mat('#535b5a');
+box(scene,44,.13,30,60,.07,24,plazaStone,false);
+box(scene,44,.06,.3,60,.16,9.2,plazaAccent,false);
+// Thin seams read as paving from a distance; shared instancing limits draw calls.
+const pavingSeams = new THREE.InstancedMesh(unitBox, plazaAccent, 19);
+const seamTransform = new THREE.Object3D();
+for (let i=0;i<19;i++) {
+ seamTransform.position.set(40+i*2.2,.145,23); seamTransform.scale.set(.025,.012,28);
+ seamTransform.updateMatrix(); pavingSeams.setMatrixAt(i,seamTransform.matrix);
+}
+pavingSeams.receiveShadow=true; scene.add(pavingSeams);
+for (const shop of storefronts) {
+ const g=new THREE.Group(); g.position.set(shop.x,0,shop.z); scene.add(g);
+ const walls=mat(shop.wall), awning=mat(shop.accent);
+ box(g,12,8.5,9,0,4.25,0,walls);
+ box(g,12.5,.35,9.6,0,8.7,0,materials.cream);
+ box(g,12.2,.25,.65,0,4.65,-4.6,materials.cream);
+ // Tall glazing is inset between pilasters; the door is a closed visual shell.
+ box(g,10.6,3.6,.12,0,2.55,-4.56,materials.dark);
+ for (const xx of [-3.6,0,3.6]) {
+   box(g,3.25,3.15,.15,xx,2.6,-4.65,materials.window);
+   box(g,.1,3.15,.18,xx,2.6,-4.76,materials.white);
+ }
+ for (const xx of [-5.6,5.6]) box(g,.55,8.5,.55,xx,4.25,-4.55,materials.cream);
+ box(g,10.4,.22,1.35,0,4.22,-5.15,awning);
+ for (const xx of [-3.6,0,3.6]) {
+   box(g,2.8,2.1,.14,xx,6.55,-4.57,materials.white);
+   box(g,2.5,1.8,.16,xx,6.55,-4.66,materials.window);
+   box(g,.08,1.8,.18,xx,6.55,-4.76,materials.white);
+ }
+ sign(g,shop.label,0,4.97,-4.94,4.8,.65,'#4d5653','#f7f0df');
+}
+// A modest tiered fountain and seating give the center an identifiable place.
+cyl(scene,plazaFeature.radius,plazaFeature.radius,.45,60,.25,23,plazaAccent,24);
+cyl(scene,2.35,2.35,.1,60,.53,23,materials.window,24);
+cyl(scene,.42,.65,1.25,60,1.1,23,materials.cream,12);
+cyl(scene,1.1,.8,.16,60,1.75,23,materials.cream,16);
+for (const [x,z] of [[45,18],[75,19],[48,29],[72,29]]) {
+ box(scene,2.6,.55,1.3,x,.34,z,materials.cream);
+ box(scene,2.3,.12,1.05,x,.67,z,materials.grass,false);
+ const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(.7,1),gardenLeaf); bush.position.set(x,1.05,z); scene.add(bush);
+}
+// More clearly marked pedestrian crossings and low-key urban street furniture.
+for (const crossing of [-51,40]) for(let z=-6;z<=6;z+=1.5) box(scene,3,.025,.7,crossing,.095,z,materials.roadline,false);
+for (const x of [-58,-34,-10,14,38,62]) {
+ for (const z of [-7.6,7.6]) box(scene,.12,.04,3.7,x,.15,z*1.18,materials.curb,false);
+}
+// A skyline beyond the playable test area suggests the scale of a future city.
+// It is intentionally scenery rather than accessible new neighborhoods.
+const backdropMaterials=[mat('#c6bdb0'),mat('#d9d2c5'),mat('#b9bdb9')];
+const skylineBodies=[[],[],[]], skylineRoofs=[], skylineWindows=[];
+for (const side of [-1,1]) for(let i=0;i<9;i++) {
+ const x=-105+i*25, z=side*76, height=13+(i%3)*5;
+ skylineBodies[i%3].push([x,height/2,z,18,height,14]);
+ skylineRoofs.push([x,height+.15,z,18.5,.4,14.5]);
+ for(let floor=0;floor<Math.floor((height-2)/4);floor++) for(const wx of [-5,0,5])
+   skylineWindows.push([x+wx,3+floor*4,z-side*7.06,2.8,2,.08]);
+}
+function addInstances(material, transforms) {
+ const mesh=new THREE.InstancedMesh(unitBox, material, transforms.length);
+ const transform=new THREE.Object3D();
+ transforms.forEach(([x,y,z,w,h,d],i)=>{
+   transform.position.set(x,y,z); transform.scale.set(w,h,d); transform.updateMatrix();
+   mesh.setMatrixAt(i,transform.matrix);
+ });
+ mesh.receiveShadow=true; scene.add(mesh);
+}
+skylineBodies.forEach((instances,i)=>addInstances(backdropMaterials[i],instances));
+addInstances(materials.cream,skylineRoofs); addInstances(materials.window,skylineWindows);
 // The reserved stadium site, deliberately left unbuilt.
 box(scene,36,.08,25,53,.03,-29,mat('#b6c49b'),false);box(scene,36,.05,.16,53,.11,-16.5,materials.cream,false);box(scene,36,.05,.16,53,.11,-41.5,materials.cream,false);
 for(let x=36;x<=70;x+=4){cyl(scene,.07,.07,1.2,x,.6,-16.5,materials.wood,8)}
 sign(scene,'FUTURE STADIUM',53,3,-16.35,10,1.8,'#425a42');box(scene,.2,2,.2,49,1,-16.5,materials.wood);box(scene,.2,2,.2,57,1,-16.5,materials.wood);
 // Decorative park / road furniture.
-function bench(x,z){box(scene,3,.2,.7,x,.85,z,materials.wood);box(scene,3,.75,.15,x,1.3,z+.28,materials.wood);for(const dx of [-1.1,1.1])box(scene,.15,.8,.15,x+dx,.45,z,materials.dark)}bench(-11,12);bench(18,-12);
+function bench(x,z){box(scene,3,.2,.7,x,.85,z,materials.wood);box(scene,3,.75,.15,x,1.3,z+.28,materials.wood);for(const dx of [-1.1,1.1])box(scene,.15,.8,.15,x+dx,.45,z,materials.dark)}bench(-11,12);bench(18,-12);bench(51,22);bench(69,22);
 // Visitor avatar, deliberately simple and readable from a distance.
 const avatar=new THREE.Group();scene.add(avatar);const clothes=mat('#334d3e'), skin=mat('#d2a17b'), trousers=mat('#313b39');
 box(avatar,.75,1.05,.4,0,1.35,0,clothes);cyl(avatar,.29,.29,.55,0,2.13,0,skin);
@@ -124,6 +217,7 @@ const car=new THREE.Group();scene.add(car);box(car,2.8,.65,5,0,.9,0,materials.ca
 // Collision boundaries keep the four decorative houses closed, while the front doorway of your home remains open.
 function blocked(x, z, carMode = false) {
  const pad = carMode ? 1.4 : .3;
+ if (isNeighborhoodFeatureBlocked(x,z,pad)) return true;
  for (const [hx, hz] of [[0,23],[29,23],[-31,-25],[1,-25]]) {
   if (Math.abs(x-hx) < 6.5+pad && Math.abs(z-hz) < 5+pad) return true;
  }
@@ -167,7 +261,7 @@ function update(dt){
  const desired=target.clone();if(state.third){desired.addScaledVector(dir,inside?-3.2:state.driving?-10:-7);desired.y+=inside?.6:state.driving?2.8:2;desired.y=Math.max(1.5,desired.y)}else if(state.driving){desired.y+=.25;desired.addScaledVector(dir,.25)}
  camera.position.lerp(desired,1-Math.exp(-8*dt));camera.lookAt(target.clone().addScaledVector(dir,inside?8:14));
  const nearCar=state.position.distanceTo(state.carPos)<5;const touchButton=$('#touch-interact');touchButton.classList.toggle('hidden',!state.driving&&!nearCar);touchButton.textContent=state.driving?'EXIT':'ENTER';touchButton.setAttribute('aria-label',state.driving?'Exit car':'Enter car');const prompt=$('#prompt');if(!state.phone&&!state.welcoming&&(state.driving||nearCar)){prompt.textContent=state.driving?'E / A · EXIT CAR':'E / A · ENTER CAR';prompt.classList.remove('hidden')}else prompt.classList.add('hidden');
- $('#status-text').textContent=state.driving?'OUT FOR A DRIVE':inside?'AT HOME':'EXPLORING ON FOOT';$('#area-label').textContent=inside?'Your home · Zemary X':'Zemary X · Local';$('#crosshair').classList.toggle('hidden',state.third||state.phone||state.welcoming);
+ $('#status-text').textContent=state.driving?'OUT FOR A DRIVE':inside?'AT HOME':'EXPLORING ON FOOT';$('#area-label').textContent=inside?'Your home · Zemary X':state.position.x>38&&state.position.z>10?'Neighborhood center · Zemary X':'Zemary X · Local';$('#crosshair').classList.toggle('hidden',state.third||state.phone||state.welcoming);
 }
 const blendColor = (target, a, b, t) => target.set(a).lerp(new THREE.Color(b), t);
 let nextLightingUpdate = 0;
