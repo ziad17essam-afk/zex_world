@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { createWalkCycle } from './walk-cycle.js';
+import { createWalkCycle, groundedWalkOffset } from './walk-cycle.js';
 import { createWorldClock, lightingAt, parseClockInput, clockInputValue, formatClock, celestialAt } from './daylight.js';
 import { createFixtureLighting } from './light-sources.js';
 import { createLightEffects } from './light-effects.js';
@@ -318,7 +318,7 @@ sign(scene,'FUTURE STADIUM',84,3,-23.35,10,1.8,'#425a42');for(const x of [80,88]
 // Decorative park / road furniture.
 function bench(x,z){cameraSolid(box(scene,3,.2,.7,x,.85,z,materials.wood));cameraSolid(box(scene,3,.75,.15,x,1.3,z+.28,materials.wood));for(const dx of [-1.1,1.1])box(scene,.15,.8,.15,x+dx,.45,z,materials.dark);obstacles.addRectangle(x,z,3,.7)}bench(-11,12);bench(18,-12);bench(81,29);bench(99,29);
 // Fixed default appearance; customization and accounts are intentionally later.
-const {group:avatar,leftArm,rightArm,leftLeg,rightLeg}=createVisitor();
+const {group:avatar,upperBody,leftArm,rightArm,leftLeg,rightLeg}=createVisitor();
 const nameLabel=createNameLabel(); avatar.add(nameLabel.sprite);scene.add(avatar);
 const walkCycle=createWalkCycle();
 const car=new THREE.Group();scene.add(car);box(car,2.8,.65,5,0,.9,0,materials.car);box(car,2.5,.85,2.6,0,1.62,-.15,materials.car);box(car,2.15,.6,.08,0,1.65,1.19,materials.window);box(car,2.15,.6,.08,0,1.65,-1.49,materials.window);for(const s of [-1,1]){box(car,.08,.6,2.2,s*1.27,1.65,-.15,materials.window);for(const z of [-1.55,1.55]){const wheel=cyl(car,.48,.48,.3,s*1.4,.52,z,materials.tire,16);wheel.rotation.z=Math.PI/2;}}box(car,2,.2,.08,0,.98,2.53,materials.cream);box(car,2,.16,.08,0,.98,-2.53,mat('#bd6e5e'));
@@ -407,7 +407,10 @@ function update(dt){
  else {const len=Math.hypot(x,y);if(len>.05){x/=Math.max(1,len);y/=Math.max(1,len);const sin=Math.sin(state.yaw),cos=Math.cos(state.yaw);const nextX=state.position.x+(cos*x+sin*y)*5*dt, nextZ=state.position.z+(-sin*x+cos*y)*5*dt;if(!walkBlocked(nextX,state.position.z))state.position.x=nextX;if(!walkBlocked(state.position.x,nextZ))state.position.z=nextZ;state.position.x=THREE.MathUtils.clamp(state.position.x,-bounds.x,bounds.x);state.position.z=THREE.MathUtils.clamp(state.position.z,-bounds.z,bounds.z);avatar.rotation.y=Math.atan2(cos*x+sin*y,-sin*x+cos*y)}avatar.position.copy(state.position);avatar.visible=state.third;}
  const distance=state.driving?0:Math.hypot(state.position.x-previousX,state.position.z-previousZ);
  const gait=walkCycle(distance,dt);leftLeg.rotation.x=gait.swing;rightLeg.rotation.x=-gait.swing;leftArm.rotation.x=-gait.swing*.75;rightArm.rotation.x=gait.swing*.75;
- if(!state.driving)avatar.position.y=state.position.y+gait.bob;
+ // A small counter-sway softens the existing walk without changing the controls.
+ upperBody.rotation.z=-gait.swing*.035;upperBody.rotation.x=Math.abs(gait.swing)*.025;
+ upperBody.scale.y=1+Math.sin(performance.now()*.0018)*.0025;
+ if(!state.driving)avatar.position.y=state.position.y-groundedWalkOffset(gait.swing)+gait.bob*.08;
  const inside=!state.driving&&isInsideHome(state.position.x,state.position.z);homeRoofs.forEach(m=>m.visible=!inside);
  const target=(state.driving?state.carPos:state.position).clone().add(new THREE.Vector3(0,state.driving?1.5:1.65,0));const yaw=state.yaw;const pitch=state.pitch;const dir=new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));
  const desired=target.clone();if(state.third){desired.addScaledVector(dir,inside?-3.2:state.driving?-10:-7);desired.y+=inside?.6:state.driving?2.8:2;desired.y=Math.max(1.5,desired.y)}else if(state.driving){desired.y+=.25;desired.addScaledVector(dir,.25)}

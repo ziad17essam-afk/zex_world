@@ -13,3 +13,10 @@ export function createWalkCycle() {
     };
   };
 }
+
+// The visitor's straight, hip-pivoted legs swing in arcs. Compensate for that
+// arc so the lowest shoe stays near the ground instead of hovering each step.
+export function groundedWalkOffset(swing) {
+  const angle = Math.abs(swing);
+  return 1.05 * (1 - Math.cos(angle)) - .24 * Math.sin(angle);
+}
