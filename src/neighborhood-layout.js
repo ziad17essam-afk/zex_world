@@ -28,7 +28,7 @@ export function isBlocked(x, z, carMode = false) {
     if (Math.abs(dx)>=6.5+pad || Math.abs(dz)>=5+pad) continue;
     if (!house.home || carMode) return true;
     // The one accessible home keeps its existing front doorway clear.
-    return Math.abs(dx)>6.5-pad || dz>5-pad || (dz < -5+pad && Math.abs(dx)>1.35);
+    return Math.abs(dx)>6.5-pad || dz>5-pad || (dz < -5+pad && Math.abs(dx)>.93);
   }
   return false;
 }

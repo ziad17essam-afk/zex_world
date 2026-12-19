@@ -4,6 +4,8 @@ A first playable browser prototype of Zemary X Neighborhood. Walk or drive aroun
 
 The prototype begins enlarging the walkable neighborhood; its detailed layout remains unfinished until roadmap point #4. It now explores a more urban Zemary X with neutral streets, layered modern houses with small gardens, a public square, decorative storefronts and a distant skyline. Walk east (toward the right side of the street) to find the square. Its clock follows Cairo civil time on the device (including daylight saving), with sunrise fixed at 06:00 and sunset at 18:00 year-round. At night the moon provides soft shadows, and visible streetlights, porch lamps, shop lights and the home interior provide local lighting. All fixtures keep a lightweight visible glow and pool of light at night, including from a distance. Every fixture also has a fixed point light that illuminates the scene regardless of where the visitor stands. These point lights do not cast their own shadows and can leak through walls; the larger number of simultaneous lights may cost more performance, especially on phones. Night lighting and mobile performance still need visual review on real devices.
 
+Movement uses simplified ground-level collisions for buildings, furniture, trunks, poles, planters, benches and the parked car; the car also checks its footprint. This is not a full physics simulation: some small decorative details are not solid, and there is no gravity, impact response or destructible objects. If there is no clear space to exit the car, move it before exiting. Third-person camera clipping is reduced around registered scene geometry. Test the entrance, driving and camera on the target device.
+
 ## Run locally
 
 Requires Node.js 20.19+ or 22.12+.
@@ -29,4 +31,4 @@ The phone embeds `https://zex-system.web.app/` directly. It requires the externa
 
 ## Production / Vercel
 
-`npm test` runs the walking-animation and Cairo-time lighting checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
+`npm test` runs the movement-collision, walking-animation and Cairo-time lighting checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.

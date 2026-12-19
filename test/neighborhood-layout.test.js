@@ -27,3 +27,10 @@ test('home doorway remains usable and the inside check follows the moved house',
   assert.equal(isInsideHome(home.x, home.z), true);
   assert.equal(isInsideHome(home.x, home.z - 6), false);
 });
+
+
+test('the doorway stays clear from outside to the home interior', () => {
+  for(let z=home.z-7;z<=home.z-2;z+=.1) assert.equal(isBlocked(home.x,z),false,`center of doorway at ${z}`);
+  assert.equal(isBlocked(home.x+1.1,home.z-5),true);
+  assert.equal(isBlocked(home.x+9,16),false); // visitor spawn
+});

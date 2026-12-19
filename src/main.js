@@ -4,7 +4,8 @@ import { createWalkCycle } from './walk-cycle.js';
 import { createWorldClock, lightingAt, parseClockInput, clockInputValue, formatClock, celestialAt } from './daylight.js';
 import { createFixtureLighting } from './light-sources.js';
 import { createLightEffects } from './light-effects.js';
-import { bounds, houses, home, storefronts, plazaFeature, isBlocked, isInsideHome } from './neighborhood-layout.js';
+import { bounds, houses, home, storefronts, plazaFeature, isBlocked as isLayoutBlocked, isInsideHome } from './neighborhood-layout.js';
+import { createObstacleRegistry, carContains, carFootprint, findCarExit } from './collision.js';
 import { createReadableSign } from './sign.js';
 
 const app = document.querySelector('#app');
@@ -71,9 +72,11 @@ function grainTexture(seed, contrast, repeatX, repeatY) {
 }
 const plasterTexture=grainTexture(11,22,2,2), pavementTexture=grainTexture(29,20,18,3), asphaltTexture=grainTexture(43,36,28,3);
 const materials = { grass:mat('#91a782'), asphalt:mat('#62676a',{map:asphaltTexture}), curb:mat('#bcbcb4'), sidewalk:mat('#d0cbc2',{map:pavementTexture}), cream:mat('#ebe4cd'), white:mat('#f4f1df'), roof:mat('#636f5a'), dark:mat('#354d40'), window:mat('#8ba6ad',{metalness:.15,roughness:.3,emissive:'#e9ae72',emissiveIntensity:0}), wood:mat('#a77954'), trim:mat('#8eaa75'), yellow:mat('#dfeb78'), car:mat('#dce779',{metalness:.25,roughness:.38}), tire:mat('#2e3733'), roadline:mat('#e9e9d1'), dirt:mat('#c0c19f') };
+const obstacles=createObstacleRegistry(), cameraObstacles=[];
 const unitBox = new THREE.BoxGeometry(1,1,1);
 function box(parent,w,h,d,x,y,z,m,shadow=true){const mesh=new THREE.Mesh(unitBox,m);mesh.scale.set(w,h,d);mesh.position.set(x,y,z);mesh.castShadow=shadow;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
 function cyl(parent,r1,r2,h,x,y,z,m,segments=12){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,segments),m);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
+function cameraSolid(mesh){cameraObstacles.push(mesh);return mesh;}
 function sign(parent,text,x,y,z,width=8,height=2,background='#374e3b',color='#f1f4da'){
  const c=document.createElement('canvas');c.width=1024;c.height=256;const ctx=c.getContext('2d');ctx.fillStyle=background;ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle='#d7e59a';ctx.lineWidth=7;ctx.strokeRect(9,9,1006,238);ctx.fillStyle=color;ctx.font='700 78px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,132,940);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;const panel=createReadableSign(tex,width,height);panel.position.set(x,y,z);parent.add(panel);return panel;
 }
@@ -89,30 +92,46 @@ for(let x=-3;x<=3;x+=1.2)box(scene,.65,.03,3,x,.1,-5,materials.roadline,false);
 // Add paths to houses.
 function path(x,z){box(scene,3,.08,Math.abs(z)-10,x,.08,z/2+(z>0?5:-5),materials.sidewalk,false)}
 // Landscaping.
-function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cyl(g,.25*s,.35*s,3.1*s,0,1.55*s,0,materials.wood);for(const [dx,dy,dz,r] of [[0,4.2,0,1.6],[-.9,3.7,0,1.25],[.9,3.8,.15,1.3],[0,3.7,-.8,1.2]]){const a=new THREE.Mesh(new THREE.IcosahedronGeometry(r*s,1),mat('#668c60'));a.position.set(dx*s,dy*s,dz*s);a.castShadow=true;g.add(a)}}
+// Shared smooth, softly varied foliage keeps the trees stylized without
+// creating a unique material or high-polygon mesh for every leaf.
+const foliageGeometry=new THREE.SphereGeometry(1,12,8);
+const foliageMaterials=[mat('#658661'),mat('#77976c'),mat('#89a67a')];
+function tree(x,z,s=1){
+ const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ cameraSolid(cyl(g,.22*s,.34*s,3.2*s,0,1.6*s,0,materials.wood));
+ obstacles.addCircle(x,z,.34*s);
+ const crowns=[[0,4.25,0,1.5,1.15,1.35],[-1,3.8,.1,1.2,.95,1.08],[.95,3.85,.15,1.15,1,1.1],[0,3.75,-.8,1.1,.9,1.1],[.25,4.9,.1,1.12,.92,1.06]];
+ crowns.forEach(([dx,dy,dz,sx,sy,sz],i)=>{
+   const leaf=new THREE.Mesh(foliageGeometry,foliageMaterials[(i+Math.abs(Math.round(x)))%foliageMaterials.length]);
+   leaf.position.set(dx*s,dy*s,dz*s);leaf.scale.set(sx*s,sy*s,sz*s);leaf.castShadow=true;g.add(leaf);cameraSolid(leaf);
+ });
+}
 for(const [x,z,s] of [[-112,-25,1],[-89,-48,1.2],[-73,13,.8],[-64,45,1],[-16,47,1.2],[20,47,.85],[68,33,.75],[109,14,.8],[110,-48,1],[56,-50,1.2],[8,-49,.9],[-52,-48,1]]) tree(x,z,s);
 // Register visible fixtures as the source of each pool of nighttime light.
 const fixtureMaterial = mat('#f4e5cb',{emissive:'#ffc579',emissiveIntensity:0,roughness:.6});
 const lightSources = [];
 function streetLight(x,z){
- cyl(scene,.1,.14,6,x,3,z,materials.dark);
+ cameraSolid(cyl(scene,.1,.14,6,x,3,z,materials.dark));
+ obstacles.addCircle(x,z,.14);
  box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);
  box(scene,.55,.16,.4,x+1.1,5.85,z,fixtureMaterial,false);
  lightSources.push({x:x+1.1,y:5.6,z,intensity:46,range:23,poolY:.19,poolSize:13,haloSize:1.7});
 }
 for(let x=-115;x<116;x+=25){streetLight(x,-10.2);streetLight(x+12,10.2)}
-function shrub(x,z){const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.8,1),mat('#77966c'));mesh.position.set(x,.65,z);mesh.castShadow=true;scene.add(mesh)}
+function shrub(x,z){const mesh=new THREE.Mesh(foliageGeometry,foliageMaterials[1]);mesh.position.set(x,.8,z);mesh.scale.set(.8,.65,.68);mesh.castShadow=true;scene.add(mesh);cameraSolid(mesh)}
 // Houses. The first house has an actual doorway and furnished interior.
 const homeRoofs=[];
 const gardenLeaf=mat('#77936c');
-const gardenPlant = new THREE.IcosahedronGeometry(.32,1);
+const gardenPlant = new THREE.SphereGeometry(.32,10,7);
 const glassHighlight = new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.22,depthWrite:false});
 const stoneDetail = mat('#bfb6a6');
 function house(x,z,opts={}){
  const {home=false,flip=false,wall='#e6dec9',roof='#6a7964'}=opts;const g=new THREE.Group();g.position.set(x,0,z);if(flip)g.rotation.y=Math.PI;scene.add(g);const wallMat=mat(wall,{map:plasterTexture}),roofMat=mat(roof);const w=13,d=10,h=5;
- box(g,w,.3,d,0,.15,0,materials.cream);box(g,w,h,.35,0,2.7,d/2,wallMat);box(g,.35,h,d,-w/2,2.7,0,wallMat);box(g,.35,h,d,w/2,2.7,0,wallMat);
- if(home){box(g,4.8,h,.35,-4.1,2.7,-d/2,wallMat);box(g,4.8,h,.35,4.1,2.7,-d/2,wallMat);box(g,3.4,1.6,.35,0,4.4,-d/2,wallMat);box(g,3.1,.09,1.2,0,.24,-5.15,materials.wood);}
- else {box(g,w,h,.35,0,2.7,-d/2,wallMat);box(g,2.1,3,.1,0,1.8,-5.22,materials.wood);}
+ box(g,w,.3,d,0,.15,0,materials.cream);
+ cameraSolid(box(g,w,h,.35,0,2.7,d/2,wallMat));
+ cameraSolid(box(g,.35,h,d,-w/2,2.7,0,wallMat));cameraSolid(box(g,.35,h,d,w/2,2.7,0,wallMat));
+ if(home){cameraSolid(box(g,4.8,h,.35,-4.1,2.7,-d/2,wallMat));cameraSolid(box(g,4.8,h,.35,4.1,2.7,-d/2,wallMat));cameraSolid(box(g,3.4,1.6,.35,0,4.4,-d/2,wallMat));box(g,3.1,.09,1.2,0,.24,-5.15,materials.wood);}
+ else {cameraSolid(box(g,w,h,.35,0,2.7,-d/2,wallMat));box(g,2.1,3,.1,0,1.8,-5.22,materials.wood);}
  for(const wx of [-4.2,4.2]) {
    box(g,2.4,2.15,.14,wx,3,-5.22,materials.white);
    box(g,1.95,1.7,.14,wx,3,-5.31,materials.window);
@@ -129,13 +148,19 @@ function house(x,z,opts={}){
    box(g,.18,1.55,.09,side*6.77,3,.5,materials.white);
    box(g,.3,.45,9.9,side*6.58,.46,0,stoneDetail);
  }
+ // A continuous stone base and shadow line give the existing facade depth.
+ for(const side of [-1,1]){
+   box(g,4.45,.48,.14,side*4.25,.51,-5.2,stoneDetail);
+   box(g,.12,4.1,.13,side*6.32,2.55,-5.23,materials.cream);
+ }
+ box(g,12.6,.14,.25,0,5.05,-5.19,materials.cream);
  box(g,.24,3.35,.3,-1.35,1.9,-5.27,materials.cream);
  box(g,.24,3.35,.3,1.35,1.9,-5.27,materials.cream);
  box(g,2.95,.22,.3,0,3.55,-5.27,materials.cream);
  box(g,3.7,.12,.8,0,.18,-6.55,stoneDetail,false);
  // Repeated low-rise forms with layered modern details, not team colors.
- const roofMesh=box(g,14.1,.38,11.2,0,5.4,0,roofMat);home&&homeRoofs.push(roofMesh);
- const cap=box(g,13.4,.25,10.6,0,5.7,0,materials.cream);home&&homeRoofs.push(cap);
+ const roofMesh=cameraSolid(box(g,14.1,.38,11.2,0,5.4,0,roofMat));home&&homeRoofs.push(roofMesh);
+ const cap=cameraSolid(box(g,13.4,.25,10.6,0,5.7,0,materials.cream));home&&homeRoofs.push(cap);
  // Set-back upper storey, deep window frames and a simple balcony give the
  // houses a common architectural language without repeating team colours.
  function upperBox(w,h,d,x,y,z,material) {
@@ -143,6 +168,8 @@ function house(x,z,opts={}){
  }
  upperBox(10.8,3.25,7.5,0,7.4,.85,wallMat);
  upperBox(11.5,.3,8.2,0,9.15,.85,materials.cream);
+ upperBox(11.3,.16,.35,0,9.36,-3.14,roofMat);
+ for(const side of [-1,1]) upperBox(.18,3.05,.2,side*5.25,7.45,-2.99,materials.cream);
  upperBox(4.7,.18,1.45,-2.5,5.95,-3.55,materials.cream);
  upperBox(4.6,.12,.15,-2.5,7.05,-4.25,roofMat);
  for (const xx of [-4.55,-3.5,-2.5,-1.5,-.45]) upperBox(.1,1.1,.1,xx,6.5,-4.25,roofMat);
@@ -157,11 +184,13 @@ function house(x,z,opts={}){
    box(g,2.7,.18,.55,sx*4.2,1.9,-5.38,materials.wood);
    // Each house has two small garden beds, leaving the central entrance open.
    box(g,4.5,.12,2.2,sx*4.3,.1,-7.5,materials.grass,false);
-   box(g,3.2,.34,.45,sx*4.3,.3,-8.35,materials.cream);
+   cameraSolid(box(g,3.2,.34,.45,sx*4.3,.3,-8.35,materials.cream));
+   const direction=flip?-1:1;
+   obstacles.addRectangle(x+direction*sx*4.3,z-direction*8.35,3.2,.65);
    for (const dx of [-.95,0,.95]) {
      const plant = new THREE.Mesh(gardenPlant, gardenLeaf);
      plant.position.set(sx*4.3+dx,.62,-8.35);
-     plant.scale.setScalar(.8+((Math.abs(x)+Math.abs(z)+Math.round(dx*10)+20)%4)*.12); g.add(plant);
+     plant.scale.set(.85,1.05,.82).multiplyScalar(.8+((Math.abs(x)+Math.abs(z)+Math.round(dx*10)+20)%4)*.12); g.add(plant);cameraSolid(plant);
    }
  }
  box(g,3.8,.26,1.45,0,3.65,-5.75,materials.cream);
@@ -173,8 +202,9 @@ function house(x,z,opts={}){
  box(g,15,.12,1.1,0,.12,-5.9,materials.sidewalk,false);
  if(home){
    box(g,4,.22,2.5,0,.34,-1,mat('#b8ba8b')); // rug
-   box(g,3,.6,1.3,-3.7,.65,2.7,mat('#a2ad8b'));box(g,3,1, .4,-3.7,1.2,3.2,mat('#a2ad8b'));
-   box(g,1.5,.5,1,0,.65,1.2,materials.wood);box(g,2.5,1.2,1.2,4.3,.9,3.4,materials.wood);box(g,2,.6,.15,0,3.2,4.77,materials.dark);
+   cameraSolid(box(g,3,.6,1.3,-3.7,.65,2.7,mat('#a2ad8b')));cameraSolid(box(g,3,1,.4,-3.7,1.2,3.2,mat('#a2ad8b')));
+   cameraSolid(box(g,1.5,.5,1,0,.65,1.2,materials.wood));cameraSolid(box(g,2.5,1.2,1.2,4.3,.9,3.4,materials.wood));box(g,2,.6,.15,0,3.2,4.77,materials.dark);
+   obstacles.addRectangle(x-3.7,z+2.7,3,1.3);obstacles.addRectangle(x,z+1.2,1.5,1);obstacles.addRectangle(x+4.3,z+3.4,2.5,1.2);
    box(g,1.1,.12,.65,0,5.04,0,fixtureMaterial,false);
    lightSources.push({x,y:4.7,z,intensity:30,range:14,indoor:true,poolY:.32,poolSize:7,haloSize:1.2});
    // Interior remains intentionally simple for this visual prototype.
@@ -184,7 +214,7 @@ function house(x,z,opts={}){
 for (const plot of houses) house(plot.x, plot.z, plot);
 // A few freestanding planters soften the more urban streetscape.
 for(const [x,z] of [[-66,11.8],[-22,-11.8],[27,11.8],[64,-11.8]]) {
- box(scene,2.2,.55,1.1,x,.28,z,materials.cream); shrub(x,z);
+ cameraSolid(box(scene,2.2,.55,1.1,x,.28,z,materials.cream)); obstacles.addRectangle(x,z,2.2,1.1); shrub(x,z);
 }
 // Neighborhood center: a compact, walkable public square, with closed shop
 // fronts as scenery. Shop functions and access are intentionally for later.
@@ -204,7 +234,7 @@ pavingSeams.receiveShadow=true; scene.add(pavingSeams);
 for (const shop of storefronts) {
  const g=new THREE.Group(); g.position.set(shop.x,0,shop.z); scene.add(g);
  const walls=mat(shop.wall,{map:plasterTexture}), awning=mat(shop.accent);
- box(g,12,8.5,9,0,4.25,0,walls);
+ cameraSolid(box(g,12,8.5,9,0,4.25,0,walls));
  box(g,12.5,.35,9.6,0,8.7,0,materials.cream);
  box(g,12.2,.25,.65,0,4.65,-4.6,materials.cream);
  // Tall glazing is inset between pilasters; the door is a closed visual shell.
@@ -216,6 +246,8 @@ for (const shop of storefronts) {
  }
  for (const xx of [-5.6,5.6]) box(g,.55,8.5,.55,xx,4.25,-4.55,materials.cream);
  box(g,10.4,.22,1.35,0,4.22,-5.15,awning);
+ box(g,10.4,.15,.12,0,4.14,-5.85,materials.cream);
+ for(const xx of [-4.5,0,4.5])box(g,.08,.09,1.15,xx,4.06,-5.16,materials.cream);
  box(g,.7,.13,.32,0,4.04,-5.4,fixtureMaterial,false);
  lightSources.push({x:shop.x,y:3.9,z:shop.z-5.5,intensity:30,range:16,poolY:.19,poolSize:8,haloSize:1.2});
  for (const xx of [-3.6,0,3.6]) {
@@ -226,14 +258,14 @@ for (const shop of storefronts) {
  sign(g,shop.label,0,4.97,-4.94,4.8,.65,'#4d5653','#f7f0df');
 }
 // A modest tiered fountain and seating give the center an identifiable place.
-cyl(scene,plazaFeature.radius,plazaFeature.radius,.45,plazaFeature.x,.25,plazaFeature.z,plazaAccent,24);
+cameraSolid(cyl(scene,plazaFeature.radius,plazaFeature.radius,.45,plazaFeature.x,.25,plazaFeature.z,plazaAccent,24));
 cyl(scene,2.35,2.35,.1,plazaFeature.x,.53,plazaFeature.z,materials.window,24);
 cyl(scene,.42,.65,1.25,plazaFeature.x,1.1,plazaFeature.z,materials.cream,12);
 cyl(scene,1.1,.8,.16,plazaFeature.x,1.75,plazaFeature.z,materials.cream,16);
 for (const [x,z] of [[75,25],[105,26],[78,36],[102,36]]) {
- box(scene,2.6,.55,1.3,x,.34,z,materials.cream);
+ cameraSolid(box(scene,2.6,.55,1.3,x,.34,z,materials.cream)); obstacles.addRectangle(x,z,2.6,1.3);
  box(scene,2.3,.12,1.05,x,.67,z,materials.grass,false);
- const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(.7,1),gardenLeaf); bush.position.set(x,1.05,z); scene.add(bush);
+ const bush=new THREE.Mesh(foliageGeometry,gardenLeaf); bush.position.set(x,1.05,z); bush.scale.set(.7,.6,.65); scene.add(bush);cameraSolid(bush);
 }
 // More clearly marked pedestrian crossings and low-key urban street furniture.
 for (const crossing of [-68,70]) for(let z=-6;z<=6;z+=1.5) box(scene,3,.025,.7,crossing,.095,z,materials.roadline,false);
@@ -279,10 +311,10 @@ const fixtureLighting=createFixtureLighting(lightSources);
 scene.add(lightEffects.group,fixtureLighting.group);
 // The reserved stadium site, deliberately left unbuilt.
 box(scene,36,.08,25,84,.03,-36,mat('#b6c49b'),false);box(scene,36,.05,.16,84,.11,-23.5,materials.cream,false);box(scene,36,.05,.16,84,.11,-48.5,materials.cream,false);
-for(let x=66;x<=102;x+=4){cyl(scene,.07,.07,1.2,x,.6,-23.5,materials.wood,8)}
-sign(scene,'FUTURE STADIUM',84,3,-23.35,10,1.8,'#425a42');box(scene,.2,2,.2,80,1,-23.5,materials.wood);box(scene,.2,2,.2,88,1,-23.5,materials.wood);
+for(let x=66;x<=102;x+=4){cameraSolid(cyl(scene,.07,.07,1.2,x,.6,-23.5,materials.wood,8));obstacles.addCircle(x,-23.5,.07)}
+sign(scene,'FUTURE STADIUM',84,3,-23.35,10,1.8,'#425a42');for(const x of [80,88]){cameraSolid(box(scene,.2,2,.2,x,1,-23.5,materials.wood));obstacles.addCircle(x,-23.5,.15);}
 // Decorative park / road furniture.
-function bench(x,z){box(scene,3,.2,.7,x,.85,z,materials.wood);box(scene,3,.75,.15,x,1.3,z+.28,materials.wood);for(const dx of [-1.1,1.1])box(scene,.15,.8,.15,x+dx,.45,z,materials.dark)}bench(-11,12);bench(18,-12);bench(81,29);bench(99,29);
+function bench(x,z){cameraSolid(box(scene,3,.2,.7,x,.85,z,materials.wood));cameraSolid(box(scene,3,.75,.15,x,1.3,z+.28,materials.wood));for(const dx of [-1.1,1.1])box(scene,.15,.8,.15,x+dx,.45,z,materials.dark);obstacles.addRectangle(x,z,3,.7)}bench(-11,12);bench(18,-12);bench(81,29);bench(99,29);
 // Visitor avatar, deliberately simple and readable from a distance.
 const avatar=new THREE.Group();scene.add(avatar);const clothes=mat('#334d3e'), skin=mat('#d2a17b'), trousers=mat('#313b39');
 box(avatar,.75,1.05,.4,0,1.35,0,clothes);cyl(avatar,.29,.29,.55,0,2.13,0,skin);
@@ -291,10 +323,15 @@ const leftLeg=limb(-.2,.83,.27,trousers),rightLeg=limb(.2,.83,.27,trousers);
 const leftArm=limb(-.49,1.7,.22,clothes),rightArm=limb(.49,1.7,.22,clothes);
 const walkCycle=createWalkCycle();
 const car=new THREE.Group();scene.add(car);box(car,2.8,.65,5,0,.9,0,materials.car);box(car,2.5,.85,2.6,0,1.62,-.15,materials.car);box(car,2.15,.6,.08,0,1.65,1.19,materials.window);box(car,2.15,.6,.08,0,1.65,-1.49,materials.window);for(const s of [-1,1]){box(car,.08,.6,2.2,s*1.27,1.65,-.15,materials.window);for(const z of [-1.55,1.55]){const wheel=cyl(car,.48,.48,.3,s*1.4,.52,z,materials.tire,16);wheel.rotation.z=Math.PI/2;}}box(car,2,.2,.08,0,.98,2.53,materials.cream);box(car,2,.16,.08,0,.98,-2.53,mat('#bd6e5e'));
-// Collision and the home entrance share the same provisional layout data.
-const blocked = isBlocked;
+// Buildings, furniture and scenery share the same ground-level collision checks.
+function staticBlocked(x,z,carMode=false){return isLayoutBlocked(x,z,carMode)||obstacles.blocks(x,z,carMode?.25:.3);}
+function walkBlocked(x,z){return staticBlocked(x,z)||carContains(x,z,state.carPos,car.rotation.y);}
+function carBlocked(position,angle){
+ if(staticBlocked(position.x,position.z,true)||obstacles.overlapsRectangle(position.x,position.z,2.8,5,angle))return true;
+ return carFootprint(position,angle).some(p=>Math.abs(p.x)>bounds.x||Math.abs(p.z)>bounds.z||staticBlocked(p.x,p.z));
+}
 const state={position:new THREE.Vector3(home.x+9,0,16),carPos:new THREE.Vector3(8,0,3),carAngle:Math.PI/2,speed:0,yaw:Math.PI,pitch:-.12,third:true,driving:false,phone:false,welcoming:true};
-car.position.copy(state.carPos);avatar.position.copy(state.position);
+car.position.copy(state.carPos);car.rotation.y=state.carAngle;avatar.position.copy(state.position);
 const keys={};let joy={x:0,y:0};let lastTime=performance.now(), toastTimer;const gamepadPrev={};
 const worldClock=createWorldClock();
 const clockPanel=$('#clock-panel'), clockButton=$('#clock-btn'), clockSlider=$('#clock-slider'), clockInput=$('#clock-input');
@@ -331,7 +368,7 @@ function notify(text){const t=$('#toast');t.textContent=text;t.classList.remove(
 function toggleCamera(){state.third=!state.third;notify(state.third?'Third-person view':'First-person view')}
 function openPhone(){state.phone=true;document.exitPointerLock?.();$('#phone-wrap').classList.remove('hidden');if(!$('#phone-frame').src)$('#phone-frame').src='https://zex-system.web.app/';}
 function closePhone(){state.phone=false;$('#phone-wrap').classList.add('hidden')}
-function interact(){if(state.phone||state.welcoming)return;if(state.driving){state.driving=false;state.speed=0;state.position.copy(state.carPos).add(new THREE.Vector3(Math.cos(state.carAngle)*2.4,0,-Math.sin(state.carAngle)*2.4));notify('You left the car');}else if(state.position.distanceTo(state.carPos)<5){state.driving=true;state.carAngle=car.rotation.y;state.yaw=state.carAngle+Math.PI;notify('You are driving');}else notify('Walk closer to the car to enter');}
+function interact(){if(state.phone||state.welcoming)return;if(state.driving){const exit=findCarExit(state.carPos,state.carAngle,walkBlocked,bounds);if(!exit){notify('Move the car to a clear spot before exiting');return}state.driving=false;state.speed=0;state.position.set(exit.x,0,exit.z);notify('You left the car');}else if(state.position.distanceTo(state.carPos)<5){state.driving=true;state.carAngle=car.rotation.y;state.yaw=state.carAngle+Math.PI;notify('You are driving');}else notify('Walk closer to the car to enter');}
 $('#camera-btn').onclick=toggleCamera;$('#touch-view').onclick=toggleCamera;$('#phone-btn').onclick=openPhone;$('#close-phone').onclick=closePhone;$('#touch-interact').onclick=interact;
 $('#help-btn').onclick=()=>{state.welcoming=true;document.exitPointerLock?.();$('#welcome').classList.remove('hidden')};
 $('#start-btn').onclick=()=>{state.welcoming=false;$('#welcome').classList.add('hidden');notify(matchMedia('(pointer: coarse)').matches?'Drag the world to look around':'Click the world to look around');};
@@ -347,18 +384,27 @@ document.addEventListener('mousemove',e=>{if(document.pointerLockElement===rende
 let lookTouch=null;renderer.domElement.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&!state.phone&&!state.welcoming){lookTouch={id:e.pointerId,x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture(e.pointerId)}});renderer.domElement.addEventListener('pointermove',e=>{if(lookTouch&&lookTouch.id===e.pointerId){state.yaw-=(e.clientX-lookTouch.x)*.005;state.pitch=THREE.MathUtils.clamp(state.pitch-(e.clientY-lookTouch.y)*.004,-.8,.65);lookTouch.x=e.clientX;lookTouch.y=e.clientY}});renderer.domElement.addEventListener('pointerup',()=>lookTouch=null);renderer.domElement.addEventListener('pointercancel',()=>lookTouch=null);
 const joystick=$('#joystick'),stick=$('#stick');let joyId=null;function moveJoy(e){const r=joystick.getBoundingClientRect(),x=(e.clientX-r.left-r.width/2)/(r.width/2),y=(e.clientY-r.top-r.height/2)/(r.height/2),len=Math.max(1,Math.hypot(x,y));joy={x:x/len,y:y/len};stick.style.transform=`translate(${joy.x*30}px, ${joy.y*30}px)`}joystick.addEventListener('pointerdown',e=>{joyId=e.pointerId;joystick.setPointerCapture(e.pointerId);moveJoy(e)});joystick.addEventListener('pointermove',e=>{if(e.pointerId===joyId)moveJoy(e)});function resetJoy(){joyId=null;joy={x:0,y:0};stick.style.transform=''}joystick.addEventListener('pointerup',resetJoy);joystick.addEventListener('pointercancel',resetJoy);
 function gamepadInput(dt){const gp=navigator.getGamepads?.()[0];if(!gp)return {x:0,y:0};const dead=v=>Math.abs(v)>.18?v:0;state.yaw-=dead(gp.axes[2]||0)*2*dt;state.pitch=THREE.MathUtils.clamp(state.pitch-dead(gp.axes[3]||0)*1.4*dt,-.8,.65);for(const [i,fn] of [[0,interact],[1,toggleCamera],[3,()=>state.phone?closePhone():openPhone()]]){const pressed=gp.buttons[i]?.pressed;if(pressed&&!gamepadPrev[i])fn();gamepadPrev[i]=pressed}return{x:dead(gp.axes[0]||0),y:dead(gp.axes[1]||0)}}
+const cameraRay=new THREE.Raycaster();
+function keepCameraOutside(target,position){
+ const direction=position.clone().sub(target), distance=direction.length();
+ if(distance<.01)return position;
+ cameraRay.set(target,direction.normalize());cameraRay.near=.05;cameraRay.far=distance;
+ const hit=cameraRay.intersectObjects(cameraObstacles,false).find(item=>item.object.visible);
+ return hit ? target.clone().addScaledVector(direction,Math.max(.18,hit.distance-.25)) : position;
+}
 function update(dt){
  const gp=gamepadInput(dt);let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x+gp.x;let y=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0)+joy.y+gp.y;if(state.phone||state.welcoming){x=0;y=0}
  const previousX=state.position.x, previousZ=state.position.z;
- if(state.driving){const accel=-y;state.speed=THREE.MathUtils.damp(state.speed,accel*11,accel?1.8:3,dt);state.carAngle-=x*dt*1.25*Math.min(1,Math.abs(state.speed)/2)*Math.sign(state.speed||1);const nextX=state.carPos.x+Math.sin(state.carAngle)*state.speed*dt, nextZ=state.carPos.z+Math.cos(state.carAngle)*state.speed*dt;if(!blocked(nextX,nextZ,true)){state.carPos.x=nextX;state.carPos.z=nextZ}else state.speed=0;state.carPos.x=THREE.MathUtils.clamp(state.carPos.x,-bounds.x,bounds.x);state.carPos.z=THREE.MathUtils.clamp(state.carPos.z,-bounds.z,bounds.z);car.position.copy(state.carPos);car.rotation.y=state.carAngle;avatar.visible=false;}
- else {const len=Math.hypot(x,y);if(len>.05){x/=Math.max(1,len);y/=Math.max(1,len);const sin=Math.sin(state.yaw),cos=Math.cos(state.yaw);const nextX=state.position.x+(cos*x+sin*y)*5*dt, nextZ=state.position.z+(-sin*x+cos*y)*5*dt;if(!blocked(nextX,state.position.z))state.position.x=nextX;if(!blocked(state.position.x,nextZ))state.position.z=nextZ;state.position.x=THREE.MathUtils.clamp(state.position.x,-bounds.x,bounds.x);state.position.z=THREE.MathUtils.clamp(state.position.z,-bounds.z,bounds.z);avatar.rotation.y=Math.atan2(cos*x+sin*y,-sin*x+cos*y)}avatar.position.copy(state.position);avatar.visible=state.third;}
+ if(state.driving){const accel=-y;state.speed=THREE.MathUtils.damp(state.speed,accel*11,accel?1.8:3,dt);const nextAngle=state.carAngle-x*dt*1.25*Math.min(1,Math.abs(state.speed)/2)*Math.sign(state.speed||1);const next={x:state.carPos.x+Math.sin(nextAngle)*state.speed*dt,z:state.carPos.z+Math.cos(nextAngle)*state.speed*dt};if(!carBlocked(next,nextAngle)){state.carPos.x=next.x;state.carPos.z=next.z;state.carAngle=nextAngle}else state.speed=0;car.position.copy(state.carPos);car.rotation.y=state.carAngle;avatar.visible=false;}
+ else {const len=Math.hypot(x,y);if(len>.05){x/=Math.max(1,len);y/=Math.max(1,len);const sin=Math.sin(state.yaw),cos=Math.cos(state.yaw);const nextX=state.position.x+(cos*x+sin*y)*5*dt, nextZ=state.position.z+(-sin*x+cos*y)*5*dt;if(!walkBlocked(nextX,state.position.z))state.position.x=nextX;if(!walkBlocked(state.position.x,nextZ))state.position.z=nextZ;state.position.x=THREE.MathUtils.clamp(state.position.x,-bounds.x,bounds.x);state.position.z=THREE.MathUtils.clamp(state.position.z,-bounds.z,bounds.z);avatar.rotation.y=Math.atan2(cos*x+sin*y,-sin*x+cos*y)}avatar.position.copy(state.position);avatar.visible=state.third;}
  const distance=state.driving?0:Math.hypot(state.position.x-previousX,state.position.z-previousZ);
  const gait=walkCycle(distance,dt);leftLeg.rotation.x=gait.swing;rightLeg.rotation.x=-gait.swing;leftArm.rotation.x=-gait.swing*.75;rightArm.rotation.x=gait.swing*.75;
  if(!state.driving)avatar.position.y=state.position.y+gait.bob;
  const inside=!state.driving&&isInsideHome(state.position.x,state.position.z);homeRoofs.forEach(m=>m.visible=!inside);
  const target=(state.driving?state.carPos:state.position).clone().add(new THREE.Vector3(0,state.driving?1.5:1.65,0));const yaw=state.yaw;const pitch=state.pitch;const dir=new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));
  const desired=target.clone();if(state.third){desired.addScaledVector(dir,inside?-3.2:state.driving?-10:-7);desired.y+=inside?.6:state.driving?2.8:2;desired.y=Math.max(1.5,desired.y)}else if(state.driving){desired.y+=.25;desired.addScaledVector(dir,.25)}
- camera.position.lerp(desired,1-Math.exp(-8*dt));camera.lookAt(target.clone().addScaledVector(dir,inside?8:14));
+ const smoothed=camera.position.clone().lerp(desired,1-Math.exp(-8*dt));
+ camera.position.copy(state.third?keepCameraOutside(target,smoothed):smoothed);camera.lookAt(target.clone().addScaledVector(dir,inside?8:14));
  const nearCar=state.position.distanceTo(state.carPos)<5;const touchButton=$('#touch-interact');touchButton.classList.toggle('hidden',!state.driving&&!nearCar);touchButton.textContent=state.driving?'EXIT':'ENTER';touchButton.setAttribute('aria-label',state.driving?'Exit car':'Enter car');const prompt=$('#prompt');if(!state.phone&&!state.welcoming&&(state.driving||nearCar)){prompt.textContent=state.driving?'E / A · EXIT CAR':'E / A · ENTER CAR';prompt.classList.remove('hidden')}else prompt.classList.add('hidden');
  $('#status-text').textContent=state.driving?'OUT FOR A DRIVE':inside?'AT HOME':'EXPLORING ON FOOT';$('#area-label').textContent=inside?'Your home · Zemary X':state.position.x>68&&state.position.z>10?'Neighborhood center · Zemary X':'Zemary X · Local';$('#crosshair').classList.toggle('hidden',state.third||state.phone||state.welcoming);
 }
@@ -391,6 +437,7 @@ function updateLighting(now) {
  lightEffects.setNight(night);
  fixtureLighting.setNight(night);
 }
+scene.updateMatrixWorld(true);
 function frame(now){
  const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;
  update(dt);updateLighting(now);
