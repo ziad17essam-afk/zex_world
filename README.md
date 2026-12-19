@@ -17,6 +17,10 @@ npm run dev
 
 Open the address printed by Vite in a browser. For a phone on the same network, use the printed network address if your computer's firewall allows it. The website inside the phone needs an internet connection.
 
+## Visitor
+
+Choose a temporary display name on the welcome screen. It appears above the visitor in third-person view; names reset on reload and opening the help screen lets you choose another for the current visit. There are no accounts or Firestore identity integration yet. The fixed default visitor has the agreed stylized human shape and casual outfit; appearance customization comes later.
+
 ## Controls
 
 - **Walk:** W/A/S/D or arrow keys. Click the 3D world and move the mouse to look; press Escape to release the mouse.
@@ -31,4 +35,4 @@ The phone embeds `https://zex-system.web.app/` directly. It requires the externa
 
 ## Production / Vercel
 
-`npm test` runs the movement-collision, walking-animation and Cairo-time lighting checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
+`npm test` runs visitor, movement-collision, walking-animation and Cairo-time lighting checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
