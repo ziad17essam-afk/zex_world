@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { createWalkCycle } from './walk-cycle.js';
+import { cairoMinutes, lightingAt } from './daylight.js';
 
 const app = document.querySelector('#app');
 app.innerHTML = `
@@ -31,14 +32,15 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 world.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#b7d7cd');
-scene.fog = new THREE.Fog('#b7d7cd', 85, 190);
+scene.background = new THREE.Color('#91c4e9');
+scene.fog = new THREE.Fog('#91c4e9', 105, 230);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .1, 300);
 const hemi = new THREE.HemisphereLight('#f4f5dc', '#657d66', 2.05); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff5d5', 2.5); sun.position.set(-35, 60, 25); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, {left:-85,right:85,top:85,bottom:-85,near:.5,far:160}); sun.shadow.bias = -.0004; scene.add(sun);
 const mat = (color, options={}) => new THREE.MeshStandardMaterial({ color, roughness:.86, ...options });
-const materials = { grass:mat('#91aa78'), asphalt:mat('#69766e'), curb:mat('#c9c7ad'), sidewalk:mat('#d5d2ba'), cream:mat('#ebe4cd'), white:mat('#f4f1df'), roof:mat('#636f5a'), dark:mat('#354d40'), window:mat('#779b9a',{metalness:.1,roughness:.35}), wood:mat('#a77954'), trim:mat('#8eaa75'), yellow:mat('#dfeb78'), car:mat('#dce779',{metalness:.25,roughness:.38}), tire:mat('#2e3733'), roadline:mat('#e9e9d1'), dirt:mat('#c0c19f') };
-function box(parent,w,h,d,x,y,z,m,shadow=true){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);mesh.position.set(x,y,z);mesh.castShadow=shadow;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
+const materials = { grass:mat('#91a782'), asphalt:mat('#62676a'), curb:mat('#bcbcb4'), sidewalk:mat('#d0cbc2'), cream:mat('#ebe4cd'), white:mat('#f4f1df'), roof:mat('#636f5a'), dark:mat('#354d40'), window:mat('#8ba6ad',{metalness:.15,roughness:.3,emissive:'#e9ae72',emissiveIntensity:0}), wood:mat('#a77954'), trim:mat('#8eaa75'), yellow:mat('#dfeb78'), car:mat('#dce779',{metalness:.25,roughness:.38}), tire:mat('#2e3733'), roadline:mat('#e9e9d1'), dirt:mat('#c0c19f') };
+const unitBox = new THREE.BoxGeometry(1,1,1);
+function box(parent,w,h,d,x,y,z,m,shadow=true){const mesh=new THREE.Mesh(unitBox,m);mesh.scale.set(w,h,d);mesh.position.set(x,y,z);mesh.castShadow=shadow;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
 function cyl(parent,r1,r2,h,x,y,z,m,segments=12){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,segments),m);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
 function sign(parent,text,x,y,z,width=8,height=2,background='#374e3b',color='#f1f4da'){
  const c=document.createElement('canvas');c.width=1024;c.height=256;const ctx=c.getContext('2d');ctx.fillStyle=background;ctx.fillRect(0,0,c.width,c.height);ctx.strokeStyle='#d7e59a';ctx.lineWidth=7;ctx.strokeRect(9,9,1006,238);ctx.fillStyle=color;ctx.font='700 78px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,132,940);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));mesh.position.set(x,y,z);parent.add(mesh);return mesh;
@@ -46,7 +48,10 @@ function sign(parent,text,x,y,z,width=8,height=2,background='#374e3b',color='#f1
 // Ground, main road, footpaths and street markings.
 box(scene,220,.3,180,0,-.2,0,materials.grass,false);
 box(scene,170,.12,14,0,.01,0,materials.asphalt,false);
-box(scene,170,.16,3,0,.06,-8.5,materials.sidewalk,false);box(scene,170,.16,3,0,.06,8.5,materials.sidewalk,false);
+// A paved district gives the prototype an urban base; garden plots add restrained greenery.
+box(scene,170,.06,72,0,-.03,0,materials.curb,false);
+box(scene,170,.16,4,0,.06,-9,materials.sidewalk,false);box(scene,170,.16,4,0,.06,9,materials.sidewalk,false);
+box(scene,170,.12,.2,0,.1,-7.05,materials.curb,false);box(scene,170,.12,.2,0,.1,7.05,materials.curb,false);
 for(let x=-80;x<82;x+=8)box(scene,4,.03,.15,x,.09,0,materials.roadline,false);
 for(let x=-3;x<=3;x+=1.2)box(scene,.65,.03,3,x,.1,-5,materials.roadline,false);
 // Add paths to houses.
@@ -54,30 +59,54 @@ function path(x,z){box(scene,3,.08,Math.abs(z)-10,x,.08,z/2+(z>0?5:-5),materials
 // Landscaping.
 function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cyl(g,.25*s,.35*s,3.1*s,0,1.55*s,0,materials.wood);for(const [dx,dy,dz,r] of [[0,4.2,0,1.6],[-.9,3.7,0,1.25],[.9,3.8,.15,1.3],[0,3.7,-.8,1.2]]){const a=new THREE.Mesh(new THREE.IcosahedronGeometry(r*s,1),mat('#668c60'));a.position.set(dx*s,dy*s,dz*s);a.castShadow=true;g.add(a)}}
 for(const [x,z,s] of [[-80,-22,1],[-66,-37,1.2],[-54,13,.8],[-47,36,1],[-13,39,1.2],[12,38,.85],[45,35,1.05],[76,26,1.2],[78,-37,1],[37,-42,1.2],[2,-39,.9],[-32,-40,1]]) tree(x,z,s);
-function streetLight(x,z){cyl(scene,.1,.14,6,x,3,z,materials.dark);box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);box(scene,.55,.16,.4,x+1.1,5.85,z,materials.cream);}
+const lampMaterial = new THREE.MeshBasicMaterial({color:'#fff1d2'});
+function streetLight(x,z){cyl(scene,.1,.14,6,x,3,z,materials.dark);box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);box(scene,.55,.16,.4,x+1.1,5.85,z,lampMaterial,false);}
 for(let x=-65;x<75;x+=25){streetLight(x,-10.2);streetLight(x+12,10.2)}
+// A small number of non-shadow-casting lights keeps night streets warm without
+// the cost of a shadow map for every lamp.
+const streetGlow = [[-40,-10.2],[-15,-10.2],[22,10.2]].map(([x,z]) => {
+ const light=new THREE.PointLight('#ffd8a6',0,22,2); light.position.set(x+1.1,5.5,z); scene.add(light); return light;
+});
 function shrub(x,z){const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.8,1),mat('#77966c'));mesh.position.set(x,.65,z);mesh.castShadow=true;scene.add(mesh)}
 // Houses. The first house has an actual doorway and furnished interior.
 const homeRoofs=[];
+const gardenLeaf=mat('#77936c');
+const gardenPlant = new THREE.IcosahedronGeometry(.32,1);
 function house(x,z,opts={}){
  const {home=false,flip=false,wall='#e6dec9',roof='#6a7964'}=opts;const g=new THREE.Group();g.position.set(x,0,z);if(flip)g.rotation.y=Math.PI;scene.add(g);const wallMat=mat(wall),roofMat=mat(roof);const w=13,d=10,h=5;
  box(g,w,.3,d,0,.15,0,materials.cream);box(g,w,h,.35,0,2.7,d/2,wallMat);box(g,.35,h,d,-w/2,2.7,0,wallMat);box(g,.35,h,d,w/2,2.7,0,wallMat);
  if(home){box(g,4.8,h,.35,-4.1,2.7,-d/2,wallMat);box(g,4.8,h,.35,4.1,2.7,-d/2,wallMat);box(g,3.4,1.6,.35,0,4.4,-d/2,wallMat);box(g,3.1,.09,1.2,0,.24,-5.15,materials.wood);}
  else {box(g,w,h,.35,0,2.7,-d/2,wallMat);box(g,2.1,3,.1,0,1.8,-5.22,materials.wood);}
  for(const wx of [-4.2,4.2]){box(g,2.25,2,.12,wx,3,-5.22,materials.white);box(g,1.95,1.7,.14,wx,3,-5.31,materials.window);box(g,.09,1.7,.16,wx,3,-5.4,materials.white);box(g,1.95,.09,.16,wx,3,-5.4,materials.white)}
- const roofMesh=box(g,14.1,.45,11.2,0,5.4,0,roofMat);home&&homeRoofs.push(roofMesh);
- const cap=box(g,13.4,.3,10.6,0,5.75,0,materials.cream);home&&homeRoofs.push(cap);
- box(g,15,.12,1.8,0,.12,-6,materials.sidewalk,false);
+ // Repeated low-rise forms with layered modern details, not team colors.
+ const roofMesh=box(g,14.1,.38,11.2,0,5.4,0,roofMat);home&&homeRoofs.push(roofMesh);
+ const cap=box(g,13.4,.25,10.6,0,5.7,0,materials.cream);home&&homeRoofs.push(cap);
+ for (const sx of [-1,1]) {
+   box(g,.32,4.7,.32,sx*6.1,2.65,-5.2,materials.cream);
+   box(g,2.7,.18,.55,sx*4.2,1.9,-5.38,materials.wood);
+   // Each house has two small garden beds, leaving the central entrance open.
+   box(g,4.5,.12,2.2,sx*4.3,.1,-7.5,materials.grass,false);
+   box(g,3.2,.34,.45,sx*4.3,.3,-8.35,materials.cream);
+   for (const dx of [-.95,0,.95]) {
+     const plant = new THREE.Mesh(gardenPlant, gardenLeaf);
+     plant.position.set(sx*4.3+dx,.62,-8.35); g.add(plant);
+   }
+ }
+ box(g,3.6,.18,1.15,0,3.55,-5.65,materials.cream);
+ box(g,15,.12,1.1,0,.12,-5.9,materials.sidewalk,false);
  if(home){
    box(g,4,.22,2.5,0,.34,-1,mat('#b8ba8b')); // rug
    box(g,3,.6,1.3,-3.7,.65,2.7,mat('#a2ad8b'));box(g,3,1, .4,-3.7,1.2,3.2,mat('#a2ad8b'));
    box(g,1.5,.5,1,0,.65,1.2,materials.wood);box(g,2.5,1.2,1.2,4.3,.9,3.4,materials.wood);box(g,2,.6,.15,0,3.2,4.77,materials.dark);
-   sign(g,'YOUR HOME',0,6.5,-5.3,4.5,.9,'#3d5944');
- } else {sign(g,'ZEMARY X',0,5.95,-5.25,3.1,.65,'#82966f');}
+   // Interior remains intentionally simple for this visual prototype.
+ }
  path(x,z);return g;
 }
 house(-28,23,{home:true});house(0,23,{wall:'#e6d1b7',roof:'#988979'});house(29,23,{wall:'#dfdfcb',roof:'#7e8d78'});house(-31,-25,{flip:true,wall:'#e8dcc7',roof:'#7f8976'});house(1,-25,{flip:true,wall:'#d6ddd0',roof:'#6e8072'});
-for(const [x,z] of [[-35,15],[-21,15],[-7,15],[7,15],[22,15],[36,15],[-38,-17],[-24,-17],[-6,-17],[8,-17]])shrub(x,z);
+// A few freestanding planters soften the more urban streetscape.
+for(const [x,z] of [[-46,11.8],[-14,-11.8],[16,11.8],[43,-11.8]]) {
+ box(scene,2.2,.55,1.1,x,.28,z,materials.cream); shrub(x,z);
+}
 // The reserved stadium site, deliberately left unbuilt.
 box(scene,36,.08,25,53,.03,-29,mat('#b6c49b'),false);box(scene,36,.05,.16,53,.11,-16.5,materials.cream,false);box(scene,36,.05,.16,53,.11,-41.5,materials.cream,false);
 for(let x=36;x<=70;x+=4){cyl(scene,.07,.07,1.2,x,.6,-16.5,materials.wood,8)}
@@ -140,5 +169,22 @@ function update(dt){
  const nearCar=state.position.distanceTo(state.carPos)<5;const touchButton=$('#touch-interact');touchButton.classList.toggle('hidden',!state.driving&&!nearCar);touchButton.textContent=state.driving?'EXIT':'ENTER';touchButton.setAttribute('aria-label',state.driving?'Exit car':'Enter car');const prompt=$('#prompt');if(!state.phone&&!state.welcoming&&(state.driving||nearCar)){prompt.textContent=state.driving?'E / A · EXIT CAR':'E / A · ENTER CAR';prompt.classList.remove('hidden')}else prompt.classList.add('hidden');
  $('#status-text').textContent=state.driving?'OUT FOR A DRIVE':inside?'AT HOME':'EXPLORING ON FOOT';$('#area-label').textContent=inside?'Your home · Zemary X':'Zemary X · Local';$('#crosshair').classList.toggle('hidden',state.third||state.phone||state.welcoming);
 }
-function frame(now){const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;update(dt);renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);
+const blendColor = (target, a, b, t) => target.set(a).lerp(new THREE.Color(b), t);
+let nextLightingUpdate = 0;
+function updateLighting(now) {
+ if (now < nextLightingUpdate) return;
+ nextLightingUpdate = now + 1000;
+ const {a,b,t,minute} = lightingAt(cairoMinutes());
+ const mix = key => THREE.MathUtils.lerp(a[key],b[key],t);
+ blendColor(scene.background,a.sky,b.sky,t); scene.fog.color.copy(scene.background);
+ blendColor(sun.color,a.sun,b.sun,t); blendColor(hemi.color,a.hemi,b.hemi,t);
+ blendColor(hemi.groundColor,a.ground,b.ground,t);
+ sun.intensity=mix('sunPower'); hemi.intensity=mix('hemiPower');
+ const angle=(minute-360)/720*Math.PI;
+ sun.position.set(-Math.cos(angle)*55, 12 + mix('elevation')*60, 28);
+ materials.window.emissiveIntensity=mix('night')*.38;
+ streetGlow.forEach(light => { light.intensity = mix('night') * 38; });
+ lampMaterial.color.set('#fff1d2').multiplyScalar(.65+mix('night')*.35);
+}
+function frame(now){updateLighting(now);const dt=Math.min((now-lastTime)/1000,.05);lastTime=now;update(dt);renderer.render(scene,camera);requestAnimationFrame(frame)}requestAnimationFrame(frame);
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight)});

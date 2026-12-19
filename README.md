@@ -1,6 +1,8 @@
 # ZEX World
 
-A first playable browser prototype of Zemary X Neighborhood. Walk or drive around five houses, visit your home, open the live ZEX System site on the phone, and find the plot reserved for a future stadium. The other countries, stadium, match experience and Firestore integration are not implemented yet.
+A first playable browser prototype of Zemary X Neighborhood. Walk or drive around five houses, visit your home, open the live ZEX System site on the phone, and find the plot reserved for a future stadium. This is a visual first pass, not the final neighborhood: the larger world, neighborhood center, other cities and countries, stadium, match experience and Firestore integration are not implemented yet.
+
+The prototype now explores a more urban Zemary X with neutral streets, modern houses and small gardens. Its lighting follows Cairo civil time (including daylight saving), with art-directed sunrise at 06:00 and sunset at 18:00 year-round. Night lighting and mobile performance still need visual review on real devices.
 
 ## Run locally
 
@@ -26,4 +28,4 @@ The phone embeds `https://zex-system.web.app/` directly. It requires the externa
 
 ## Production / Vercel
 
-`npm test` runs the walking-animation checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
+`npm test` runs the walking-animation and Cairo-time lighting checks. `npm run build` generates the static site in `dist/`. On Vercel, import the repository and use the Vite framework preset (build command `npm run build`, output directory `dist`). No Firebase credentials or environment variables are needed for this prototype. Test on your target mobile devices and controllers before publishing.
