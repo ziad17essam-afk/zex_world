@@ -3,6 +3,7 @@ import './style.css';
 import { createWalkCycle } from './walk-cycle.js';
 import { createWorldClock, lightingAt, parseClockInput, clockInputValue, formatClock, celestialAt } from './daylight.js';
 import { nearestLightSources } from './light-sources.js';
+import { createLightEffects } from './light-effects.js';
 import { bounds, houses, home, storefronts, plazaFeature, isBlocked, isInsideHome } from './neighborhood-layout.js';
 import { createReadableSign } from './sign.js';
 
@@ -97,7 +98,7 @@ function streetLight(x,z){
  cyl(scene,.1,.14,6,x,3,z,materials.dark);
  box(scene,1.4,.12,.12,x+.55,5.95,z,materials.dark);
  box(scene,.55,.16,.4,x+1.1,5.85,z,fixtureMaterial,false);
- lightSources.push({x:x+1.1,y:5.6,z,intensity:46,range:23});
+ lightSources.push({x:x+1.1,y:5.6,z,intensity:46,range:23,poolY:.19,poolSize:13,haloSize:1.7});
 }
 for(let x=-115;x<116;x+=25){streetLight(x,-10.2);streetLight(x+12,10.2)}
 // Four nearby lights are reused while moving; they cast no individual shadow
@@ -171,7 +172,7 @@ function house(x,z,opts={}){
  box(g,3.8,.26,1.45,0,3.65,-5.75,materials.cream);
  box(g,3.4,.11,.14,0,3.48,-6.38,roofMat);
  box(g,.5,.16,.32,1.0,3.42,-6.12,fixtureMaterial,false);
- lightSources.push({x:x+(flip?-1:1),y:3.3,z:z+(flip?6.1:-6.1),intensity:24,range:15});
+ lightSources.push({x:x+(flip?-1:1),y:3.3,z:z+(flip?6.1:-6.1),intensity:24,range:15,poolY:.25,poolSize:7,haloSize:1.1});
  // Timber accent fins add texture and depth without image-heavy assets.
  for (const xx of [-.9,-.6,-.3,0,.3,.6,.9]) box(g,.08,1.15,.09,xx,4.45,-5.24,materials.wood);
  box(g,15,.12,1.1,0,.12,-5.9,materials.sidewalk,false);
@@ -180,7 +181,7 @@ function house(x,z,opts={}){
    box(g,3,.6,1.3,-3.7,.65,2.7,mat('#a2ad8b'));box(g,3,1, .4,-3.7,1.2,3.2,mat('#a2ad8b'));
    box(g,1.5,.5,1,0,.65,1.2,materials.wood);box(g,2.5,1.2,1.2,4.3,.9,3.4,materials.wood);box(g,2,.6,.15,0,3.2,4.77,materials.dark);
    box(g,1.1,.12,.65,0,5.04,0,fixtureMaterial,false);
-   lightSources.push({x,y:4.7,z,intensity:30,range:14,indoor:true});
+   lightSources.push({x,y:4.7,z,intensity:30,range:14,indoor:true,poolY:.32,poolSize:7,haloSize:1.2});
    // Interior remains intentionally simple for this visual prototype.
  }
  path(x,z);return g;
@@ -221,7 +222,7 @@ for (const shop of storefronts) {
  for (const xx of [-5.6,5.6]) box(g,.55,8.5,.55,xx,4.25,-4.55,materials.cream);
  box(g,10.4,.22,1.35,0,4.22,-5.15,awning);
  box(g,.7,.13,.32,0,4.04,-5.4,fixtureMaterial,false);
- lightSources.push({x:shop.x,y:3.9,z:shop.z-5.5,intensity:30,range:16});
+ lightSources.push({x:shop.x,y:3.9,z:shop.z-5.5,intensity:30,range:16,poolY:.19,poolSize:8,haloSize:1.2});
  for (const xx of [-3.6,0,3.6]) {
    box(g,2.8,2.1,.14,xx,6.55,-4.57,materials.white);
    box(g,2.5,1.8,.16,xx,6.55,-4.66,materials.window);
@@ -266,6 +267,20 @@ function addInstances(material, transforms) {
 }
 skylineBodies.forEach((instances,i)=>addInstances(backdropMaterials[i],instances));
 addInstances(materials.cream,skylineRoofs); addInstances(materials.window,skylineWindows);
+// Every fixture retains a subtle visible halo and pool of light at night,
+// even when it is too far away to use one of the detailed local point lights.
+function radialGlowTexture() {
+ const canvas=document.createElement('canvas'); canvas.width=canvas.height=128;
+ const context=canvas.getContext('2d'), gradient=context.createRadialGradient(64,64,0,64,64,64);
+ gradient.addColorStop(0,'rgba(255,255,255,.85)');
+ gradient.addColorStop(.2,'rgba(255,255,255,.55)');
+ gradient.addColorStop(.5,'rgba(255,255,255,.12)');
+ gradient.addColorStop(1,'rgba(255,255,255,0)');
+ context.fillStyle=gradient; context.fillRect(0,0,128,128);
+ return new THREE.CanvasTexture(canvas);
+}
+const lightEffects=createLightEffects(lightSources,radialGlowTexture());
+scene.add(lightEffects.group);
 // The reserved stadium site, deliberately left unbuilt.
 box(scene,36,.08,25,84,.03,-36,mat('#b6c49b'),false);box(scene,36,.05,.16,84,.11,-23.5,materials.cream,false);box(scene,36,.05,.16,84,.11,-48.5,materials.cream,false);
 for(let x=66;x<=102;x+=4){cyl(scene,.07,.07,1.2,x,.6,-23.5,materials.wood,8)}
@@ -377,6 +392,7 @@ function updateLighting(now) {
  sunDisc.visible=daytime; moonDisc.visible=!daytime;
  materials.window.emissiveIntensity=night*.38;
  fixtureMaterial.emissiveIntensity=night*2.4;
+ lightEffects.setNight(night);
  const inside=!state.driving && isInsideHome(state.position.x,state.position.z);
  const active=nearestLightSources(lightSources.filter(source=>!source.indoor||inside),{x:anchor.x,y:1.7,z:anchor.z});
  localLights.forEach((light,i)=>{
@@ -390,6 +406,7 @@ function frame(now){
  update(dt);updateLighting(now);
  const disc=sunDisc.visible?sunDisc:moonDisc;
  disc.position.copy(camera.position).addScaledVector(celestialDirection,220);
+ lightEffects.faceCamera(camera);
  renderer.render(scene,camera);requestAnimationFrame(frame);
 }requestAnimationFrame(frame);
 window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight)});
